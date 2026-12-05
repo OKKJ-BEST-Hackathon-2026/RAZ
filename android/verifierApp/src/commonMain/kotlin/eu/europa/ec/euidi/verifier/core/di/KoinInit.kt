@@ -28,7 +28,8 @@ internal fun initKoin(appDeclaration: KoinAppDeclaration = {}) = startKoin {
             platformModule(),
             coreModule,
             domainModule,
-            presentationModule
+            presentationModule,
+            eu.europa.ec.euidi.verifier.aid.aidModule(), // AID: nasz moduł (AidStore)
         )
     )
 }
