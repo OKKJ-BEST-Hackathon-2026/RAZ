@@ -1,0 +1,14 @@
+{
+  "action_id": "powodz-demo",
+  "action_name": "Powódź 2026, gmina X (demo)",
+  "hmac_key_b64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "token": "demo-token",
+  "points": [
+    {"id": "P-A", "name": "OPS Lądek", "org": "OPS"},
+    {"id": "P-B", "name": "Caritas Stronie", "org": "CARITAS"}
+  ],
+  "resources": [
+    {"code": "OSUSZACZ", "name": "Osuszacz", "limit": 1, "expensive": false},
+    {"code": "AGREGAT", "name": "Agregat", "limit": 1, "expensive": true, "max_age_h": 6}
+  ]
+}
