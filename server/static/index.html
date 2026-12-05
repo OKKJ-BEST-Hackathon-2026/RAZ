@@ -1,2 +1,317 @@
 <!doctype html>
-<!-- C: panel koordynatora. Dane: GET /api/v1/state (docs/KONTRAKTY.md §7). Zadanie C1. -->
+<!-- C: panel koordynatora OPS. Dane: GET /api/v1/state, decyzje: POST /api/v1/decision (docs/KONTRAKTY.md §7). Zadanie C1. -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZ — panel koordynatora</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --ink: #111827; --muted: #4b5563; --line: #d1d5db;
+    --green: #15803d; --green-bg: #dcfce7; --yellow: #a16207; --yellow-bg: #fef3c7;
+    --red: #b91c1c; --red-bg: #fee2e2; --blue: #1d4ed8; --blue-bg: #dbeafe;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 20px; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+           padding: .8rem 1.5rem; background: var(--ink); color: #fff; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: .02em; }
+  header .sub { font-size: .9rem; opacity: .8; }
+  #conn { font-weight: 700; padding: .35rem .8rem; border-radius: 999px; font-size: .95rem; }
+  #conn.live { background: var(--green-bg); color: var(--green); }
+  #conn.mock { background: var(--yellow-bg); color: var(--yellow); }
+  #conn.down { background: var(--red-bg); color: var(--red); }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; padding: 1.2rem 1.5rem; }
+  section { background: var(--card); border-radius: 14px; padding: 1rem 1.2rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  section.wide { grid-column: 1 / -1; }
+  h2 { margin: 0 0 .7rem; font-size: 1.25rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 1.2rem; }
+  th, td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); text-align: left; }
+  th { font-size: .9rem; text-transform: uppercase; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.num { font-size: 1.6rem; font-weight: 800; }
+  tr.total td { border-bottom: none; border-top: 2px solid var(--ink); }
+  .badge { display: inline-block; white-space: nowrap; font-weight: 700; padding: .2rem .6rem; border-radius: 8px; font-size: 1rem; }
+  .ok { background: var(--green-bg); color: var(--green); }
+  .warn { background: var(--yellow-bg); color: var(--yellow); }
+  .bad { background: var(--red-bg); color: var(--red); }
+  .info { background: var(--blue-bg); color: var(--blue); }
+  .empty { color: var(--muted); font-size: 1.1rem; padding: .6rem 0; }
+  .flag { border: 3px solid var(--red); border-radius: 12px; padding: .8rem 1rem; margin-bottom: .9rem; }
+  .flag.done { border-color: var(--line); }
+  .flag-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 1.3rem; font-weight: 800; }
+  .fp { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 1.15rem;
+        background: #f3f4f6; padding: .1rem .4rem; border-radius: 6px; word-break: break-all; }
+  .flag ul { margin: .5rem 0 .7rem; padding-left: 1.2rem; font-size: 1.2rem; }
+  .actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+  .actions button { font: inherit; font-size: 1.05rem; font-weight: 800; padding: .55rem 1rem;
+                    border-radius: 10px; border: 2px solid var(--ink); background: #fff; cursor: pointer; }
+  .actions button:hover { background: #f3f4f6; }
+  .actions button:disabled { opacity: .5; cursor: wait; }
+  .actions button.sel-WYJASNIONE { background: var(--green); border-color: var(--green); color: #fff; }
+  .actions button.sel-KOLIZJA { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .actions button.sel-NADUZYCIE { background: var(--red); border-color: var(--red); color: #fff; }
+  .note { color: var(--muted); font-size: .85rem; margin-top: .6rem; }
+  #err { color: var(--red); font-weight: 700; margin-left: .5rem; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Panel koordynatora OPS</h1>
+    <div class="sub" id="action">Powódź 2026, gmina X (demo)</div>
+  </div>
+  <div>
+    <span id="conn" class="mock">ŁĄCZENIE…</span>
+    <span class="sub" id="updated"></span>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Wydano (zasób × organizacja)</h2>
+    <div id="issued"></div>
+  </section>
+
+  <section>
+    <h2>Świeżość danych z punktów</h2>
+    <div id="fresh"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Do przeglądu: możliwy podwójny odbiór <span id="flagcount"></span></h2>
+    <div id="flags"></div>
+    <div class="note">
+      Odcisk to pseudonim osoby (HMAC z kluczem akcji), nie jej dane. System niczego nie blokuje ani nie karze:
+      decyzję podejmuje pracownik OPS. <span id="err"></span>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+// Etykiety z shared/action.json (panel nie ma do niego dostępu przez serwer); brak etykiety → surowy kod.
+const POINTS = { "P-A": { name: "OPS Lądek", org: "OPS" }, "P-B": { name: "Caritas Stronie", org: "CARITAS" } };
+const RESOURCES = { OSUSZACZ: "Osuszacz", AGREGAT: "Agregat" };
+const ORGS = { OPS: "OPS", CARITAS: "Caritas" };
+const DECISIONS = [
+  ["WYJASNIONE", "WYJAŚNIONE"],
+  ["KOLIZJA", "KOLIZJA"],
+  ["NADUZYCIE", "NADUŻYCIE"],
+];
+const KIND = { ISSUE: "wydanie", RESERVE: "rezerwacja" };
+const SOURCE_STALE_H = 6; // jak max_age_h agregatu
+
+const STATE_URL = "/api/v1/state";
+const DECISION_URL = "/api/v1/decision";
+const MOCK_URLS = ["/static/mock_state.json", "mock_state.json"];
+const REFRESH_MS = 3000;
+const forceMock = new URLSearchParams(location.search).has("mock");
+
+let mode = null;        // "live" | "mock"
+let lastData = null;
+let busy = false;
+const mockDecisions = {}; // tryb testowy: decyzje tylko w pamięci przeglądarki
+
+// --- pomocnicze -------------------------------------------------------------
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+const resName = (code) => RESOURCES[code] || code;
+const orgName = (code) => ORGS[code] || code;
+const pointName = (id) => (POINTS[id] ? POINTS[id].name : id);
+
+function hhmm(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+}
+function ago(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return { text: iso, cls: "warn" };
+  const s = Math.max(0, (Date.now() - d) / 1000);
+  let text;
+  if (s < 60) text = "przed chwilą";
+  else if (s < 3600) text = Math.floor(s / 60) + " min temu";
+  else if (s < 86400) text = Math.floor(s / 3600) + " h temu";
+  else text = Math.floor(s / 86400) + " dni temu";
+  const cls = s < 15 * 60 ? "ok" : s < SOURCE_STALE_H * 3600 ? "warn" : "bad";
+  return { text, cls };
+}
+
+// --- rysowanie --------------------------------------------------------------
+function renderIssued(issued) {
+  const box = document.getElementById("issued");
+  box.replaceChildren();
+  if (!issued || issued.length === 0) {
+    box.append(el("div", { class: "empty" }, "Jeszcze nic nie wydano (albo punkty się nie zsynchronizowały)."));
+    return;
+  }
+  const orgs = [...new Set([...Object.keys(ORGS), ...issued.map((i) => i.org)])];
+  const res = [...new Set([...Object.keys(RESOURCES), ...issued.map((i) => i.resource)])];
+  const count = (r, o) => issued.filter((i) => i.resource === r && i.org === o).reduce((a, i) => a + i.count, 0);
+
+  const head = el("tr", {}, el("th", {}, "Zasób"), orgs.map((o) => el("th", { class: "num" }, orgName(o))), el("th", { class: "num" }, "Razem"));
+  const rows = res.map((r) =>
+    el("tr", {}, el("td", {}, resName(r)),
+      orgs.map((o) => el("td", { class: "num" }, count(r, o))),
+      el("td", { class: "num" }, orgs.reduce((a, o) => a + count(r, o), 0))));
+  const total = el("tr", { class: "total" }, el("td", {}, "Razem"),
+    orgs.map((o) => el("td", { class: "num" }, res.reduce((a, r) => a + count(r, o), 0))),
+    el("td", { class: "num" }, issued.reduce((a, i) => a + i.count, 0)));
+  box.append(el("table", {}, el("thead", {}, head), el("tbody", {}, rows, total)));
+}
+
+function renderFresh(lastSync) {
+  const box = document.getElementById("fresh");
+  box.replaceChildren();
+  const ids = [...new Set([...Object.keys(POINTS), ...Object.keys(lastSync || {})])];
+  const rows = ids.map((id) => {
+    const ts = lastSync && lastSync[id];
+    const a = ts ? ago(ts) : { text: "nigdy", cls: "bad" };
+    return el("tr", {},
+      el("td", {}, pointName(id)),
+      el("td", {}, POINTS[id] ? orgName(POINTS[id].org) : "—"),
+      el("td", {}, ts ? hhmm(ts) : "—"),
+      el("td", {}, el("span", { class: "badge " + a.cls }, a.text)));
+  });
+  box.append(el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Punkt"), el("th", {}, "Org."), el("th", {}, "Ostatnia synchr."), el("th", {}, "Świeżość"))),
+    el("tbody", {}, rows)));
+}
+
+function renderFlags(flags) {
+  const box = document.getElementById("flags");
+  box.replaceChildren();
+  const open = (flags || []).filter((f) => !f.decision).length;
+  document.getElementById("flagcount").textContent = flags && flags.length ? `(${open} otwartych / ${flags.length})` : "";
+  if (!flags || flags.length === 0) {
+    box.append(el("div", { class: "empty" }, "Brak oznaczonych duplikatów."));
+    return;
+  }
+  // Nierozstrzygnięte na górze.
+  const sorted = [...flags].sort((a, b) => (a.decision ? 1 : 0) - (b.decision ? 1 : 0));
+  for (const f of sorted) {
+    const decided = DECISIONS.find(([v]) => v === f.decision);
+    const status = decided
+      ? el("span", { class: "badge " + (f.decision === "NADUZYCIE" ? "bad" : f.decision === "KOLIZJA" ? "info" : "ok") }, decided[1])
+      : el("span", { class: "badge bad" }, "DO DECYZJI");
+    const items = f.records.map((r) =>
+      el("li", {}, `${pointName(r.point_id)} (${orgName(r.org)}): ${KIND[r.kind] || r.kind} o ${hhmm(r.device_ts)}`));
+    const buttons = DECISIONS.map(([value, label]) =>
+      el("button", {
+        class: f.decision === value ? "sel-" + value : "",
+        title: value === "WYJASNIONE" ? "Uzasadnione (np. decyzja programu)" : value === "KOLIZJA" ? "Dwie różne osoby o tych samych danych" : "Świadomy podwójny odbiór",
+        onclick: (e) => decide(f, value, e.currentTarget),
+      }, label));
+    box.append(el("div", { class: "flag" + (f.decision ? " done" : "") },
+      el("div", { class: "flag-head" }, resName(f.resource), " ×" + f.records.length, status,
+        el("span", { class: "fp", title: "pseudonim osoby (odcisk HMAC)" }, f.fp)),
+      el("ul", {}, items),
+      el("div", { class: "actions" }, buttons)));
+  }
+}
+
+function render(data) {
+  lastData = data;
+  renderIssued(data.issued);
+  renderFresh(data.last_sync);
+  renderFlags(data.flags);
+}
+
+function setConn(m, text) {
+  const c = document.getElementById("conn");
+  c.className = m;
+  c.textContent = text;
+  document.getElementById("updated").textContent = "odśw. " + new Date().toLocaleTimeString("pl-PL");
+}
+
+// --- dane -------------------------------------------------------------------
+async function getJson(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(url + " → " + r.status);
+  return r.json();
+}
+
+async function loadMock() {
+  for (const url of MOCK_URLS) {
+    try { return await getJson(url); } catch (_) { /* następny */ }
+  }
+  return null;
+}
+
+async function refresh() {
+  if (busy) return;
+  if (!forceMock) {
+    try {
+      const data = await getJson(STATE_URL);
+      mode = "live";
+      setConn("live", "NA ŻYWO · SERWER");
+      render(data);
+      return;
+    } catch (_) { /* zapas niżej */ }
+  }
+  const mock = await loadMock();
+  mode = "mock";
+  if (mock) {
+    for (const f of mock.flags || []) {
+      const k = f.fp + "|" + f.resource;
+      if (k in mockDecisions) f.decision = mockDecisions[k];
+    }
+    setConn("mock", forceMock ? "DANE TESTOWE" : "DANE TESTOWE · SERWER NIE ODPOWIADA");
+    render(mock);
+  } else {
+    setConn("down", "BRAK POŁĄCZENIA Z SERWEREM");
+    if (lastData) render(lastData);
+  }
+}
+
+async function decide(flag, status, button) {
+  const err = document.getElementById("err");
+  err.textContent = "";
+  if (mode !== "live") {
+    // Tryb testowy: decyzja tylko lokalnie, żeby dało się przećwiczyć ekran.
+    flag.decision = status;
+    mockDecisions[flag.fp + "|" + flag.resource] = status;
+    render(lastData);
+    err.textContent = "Tryb testowy: decyzja nie została wysłana na serwer.";
+    return;
+  }
+  busy = true;
+  button.disabled = true;
+  try {
+    const r = await fetch(DECISION_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fp: flag.fp, resource: flag.resource, status }),
+    });
+    if (!r.ok) throw new Error("serwer odpowiedział " + r.status);
+  } catch (e) {
+    err.textContent = "Nie zapisano decyzji: " + e.message;
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+  refresh();
+}
+
+refresh();
+setInterval(refresh, REFRESH_MS);
+</script>
+</body>
+</html>
