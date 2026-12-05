@@ -1,0 +1,83 @@
+{
+  "spec": "docs/KONTRAKTY.md §4; klucz = hmac_key_b64u z shared/action.json; MRZ: data względem 2026-12-06",
+  "key_b64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "vectors": [
+    {
+      "id": "portfel-ascii",
+      "family_name": "Kowalski",
+      "given_name": "Jan",
+      "birth_date": "1960-02-01",
+      "canonical": "v1|KOWALSKI|JAN|1960-02-01",
+      "fp": "1n4qMAH1oJXtyq6ErZRRbQ"
+    },
+    {
+      "id": "portfel-polskie",
+      "family_name": "Żółć-Ślązak",
+      "given_name": "Łukasz",
+      "birth_date": "1985-12-31",
+      "canonical": "v1|ZOLC SLAZAK|LUKASZ|1985-12-31",
+      "fp": "xWZ_nr7YnCSQXch4YXHIQQ"
+    },
+    {
+      "id": "reczny-bez-ogonkow",
+      "family_name": "zolc slazak",
+      "given_name": "lukasz",
+      "birth_date": "1985-12-31",
+      "canonical": "v1|ZOLC SLAZAK|LUKASZ|1985-12-31",
+      "fp": "xWZ_nr7YnCSQXch4YXHIQQ"
+    },
+    {
+      "id": "portfel-dwa-imiona",
+      "family_name": "Nowak",
+      "given_name": "Anna Maria",
+      "birth_date": "1972-07-15",
+      "canonical": "v1|NOWAK|ANNA|1972-07-15",
+      "fp": "mjXzP_qLEj9dI9FrHHuI2A"
+    },
+    {
+      "id": "reczny-spacje-male",
+      "family_name": "  nowak ",
+      "given_name": " anna ",
+      "birth_date": "1972-07-15",
+      "canonical": "v1|NOWAK|ANNA|1972-07-15",
+      "fp": "mjXzP_qLEj9dI9FrHHuI2A"
+    },
+    {
+      "id": "inna-data",
+      "family_name": "Nowak",
+      "given_name": "Anna",
+      "birth_date": "1972-07-16",
+      "canonical": "v1|NOWAK|ANNA|1972-07-16",
+      "fp": "KxC0twgy3jN5v3hgKWfkmA"
+    },
+    {
+      "id": "apostrof",
+      "family_name": "O'Brien",
+      "given_name": "Seán",
+      "birth_date": "1990-01-01",
+      "canonical": "v1|O BRIEN|SEAN|1990-01-01",
+      "fp": "cZBNWjDMNYFjVMInW4PC0w"
+    },
+    {
+      "id": "mrz-dwa-imiona",
+      "mrz_names": "NOWAK<<ANNA<MARIA",
+      "mrz_birth": "720715",
+      "canonical": "v1|NOWAK|ANNA|1972-07-15",
+      "fp": "mjXzP_qLEj9dI9FrHHuI2A"
+    },
+    {
+      "id": "mrz-myslnik",
+      "mrz_names": "ZOLC<SLAZAK<<LUKASZ",
+      "mrz_birth": "851231",
+      "canonical": "v1|ZOLC SLAZAK|LUKASZ|1985-12-31",
+      "fp": "xWZ_nr7YnCSQXch4YXHIQQ"
+    },
+    {
+      "id": "mrz-rok-2000+",
+      "mrz_names": "KOWALSKA<<ZOFIA",
+      "mrz_birth": "050310",
+      "canonical": "v1|KOWALSKA|ZOFIA|2005-03-10",
+      "fp": "pzLByMSxRjAWCWaTQJ4pHQ"
+    }
+  ]
+}
