@@ -65,15 +65,19 @@ internal object AidSmsSender {
     private fun smsManager(context: Context): SmsManager =
         if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
 
+    /** Wynik jednego SMS-a: [error] == null = sieć potwierdziła wysłanie. */
+    private class Outcome(val error: String?)
+
     /** null = sieć potwierdziła wysłanie; inaczej opis błędu dla wolontariusza. */
     private suspend fun sendOne(app: Context, number: String, text: String): String? {
         val sentAction = "${app.packageName}.aid.SMS_SENT.${newUuid()}"
-        return withTimeoutOrNull(60_000) {
-            suspendCancellableCoroutine { cont ->
+        // withTimeoutOrNull zwraca null tylko po przekroczeniu czasu (sukces to Outcome(null), nie null).
+        val outcome = withTimeoutOrNull(60_000) {
+            suspendCancellableCoroutine<Outcome> { cont ->
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: Context, i: Intent) {
                         runCatching { app.unregisterReceiver(this) }
-                        if (cont.isActive) cont.resume(if (resultCode == Activity.RESULT_OK) null else errorText(resultCode))
+                        if (cont.isActive) cont.resume(Outcome(if (resultCode == Activity.RESULT_OK) null else errorText(resultCode)))
                     }
                 }
                 ContextCompat.registerReceiver(app, receiver, IntentFilter(sentAction), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -86,10 +90,11 @@ internal object AidSmsSender {
                     smsManager(app).sendTextMessage(number, null, text, sentIntent, null)
                 } catch (_: Exception) {
                     runCatching { app.unregisterReceiver(receiver) }
-                    if (cont.isActive) cont.resume("nie da się wysłać SMS-a (numer? uprawnienie?)")
+                    if (cont.isActive) cont.resume(Outcome("nie da się wysłać SMS-a (numer? uprawnienie?)"))
                 }
             }
-        } ?: "brak potwierdzenia od sieci"
+        }
+        return if (outcome == null) "brak potwierdzenia od sieci" else outcome.error
     }
 
     private fun errorText(code: Int): String = when (code) {
