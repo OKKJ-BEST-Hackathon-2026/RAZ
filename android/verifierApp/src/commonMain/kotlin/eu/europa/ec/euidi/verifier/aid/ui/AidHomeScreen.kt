@@ -184,11 +184,18 @@ internal fun AidHomeScreen(navController: NavController) {
         ) {
             // Przełącznik profilu: tylko punkty aktywowane kodem; drugi punkt symulowany na tym
             // samym telefonie (osobne dane).
-            Text(
-                "Punkt: ${point.name} (${point.org})",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            Column {
+                Text(
+                    "Punkt: ${point.name} (${point.org})",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Wydawanie zasobów",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.active.forEach { p ->
                     val label = "${'A' + s.action.points.indexOf(p)} · ${p.org}"
@@ -204,13 +211,6 @@ internal fun AidHomeScreen(navController: NavController) {
                 }
             }
 
-            // Świeżość danych innych punktów (podstawa koloru ŻÓŁTEGO).
-            s.action.points.filter { it.id != selected }.forEach { other ->
-                Text(
-                    "Dane z punktu ${other.name}: ${AidTime.ago(s.lastSync[other.id])}",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
             if (s.pending > 0) {
                 Text("Do wysłania: ${s.pending}", fontWeight = FontWeight.SemiBold)
             }
