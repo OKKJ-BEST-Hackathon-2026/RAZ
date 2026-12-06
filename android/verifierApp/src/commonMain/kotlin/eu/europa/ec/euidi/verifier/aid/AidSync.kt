@@ -54,11 +54,19 @@ internal class AidSync(
         val a = action()
         val url = store.settings().serverUrl?.takeIf { it.isNotBlank() }
             ?: throw SyncException("Wpisz adres serwera")
-        val pending = order(store.pending(pointId), a)
-        val request = SyncRequest(pointId, store.syncState(pointId).cursor, pending)
+        // Zawsze wysyłamy WSZYSTKIE własne wpisy (nie tylko niepotwierdzone): po resecie bazy
+        // albo zmianie serwera nowy serwer też je dostanie. Serwer przyjmuje identyczne powtórki
+        // bez dubli (INSERT po id, kontrola treści), więc to bezpieczne.
+        val pendingIds = store.pending(pointId).mapTo(HashSet()) { it.id }
+        val own = order(store.records(pointId).filter { it.pointId == pointId }, a)
+        val known = store.records(pointId).mapTo(HashSet()) { it.id }
+        val request = SyncRequest(pointId, store.syncState(pointId).cursor, own)
         val response = transport.send(normalizeUrl(url), a.token, request)
         store.applySync(pointId, response.accepted, response.records, response.cursor, response.lastSync)
-        SyncResult.Ok(sent = response.accepted.count { id -> pending.any { it.id == id } }, received = response.records.size)
+        SyncResult.Ok(
+            sent = response.accepted.count { it in pendingIds },          // nowe (wcześniej niewysłane)
+            received = response.records.count { it.id !in known },        // nowe od innych punktów
+        )
     } catch (e: SyncException) {
         SyncResult.Failed(e.message ?: "Błąd synchronizacji")
     }
