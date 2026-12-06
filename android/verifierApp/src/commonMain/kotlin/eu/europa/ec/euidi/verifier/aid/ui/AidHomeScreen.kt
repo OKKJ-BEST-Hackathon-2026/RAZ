@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,6 +84,8 @@ internal fun AidHomeScreen(navController: NavController) {
     var scanError by remember { mutableStateOf<String?>(null) }
     var codeRejected by remember { mutableStateOf(false) } // 401 przy synchronizacji → przycisk „Wpisz kod”
     var redirectedToSetup by remember { mutableStateOf(false) } // tylko raz, bez pętli przy „wstecz”
+    var showServerDialog by remember { mutableStateOf(false) }
+    var serverDraft by remember { mutableStateOf("") }
 
     suspend fun refresh(select: String? = null) {
         val a = AidConfig.action()
@@ -112,7 +116,6 @@ internal fun AidHomeScreen(navController: NavController) {
             syncing = true
             syncMessage = null
             codeRejected = false
-            store.setServerUrl(serverUrl.orEmpty())
             syncMessage = when (val r = sync.sync(pointId)) {
                 is SyncResult.Ok -> "Zsynchronizowano: wysłano ${r.sent}, odebrano ${r.received}" to false
                 is SyncResult.Failed -> r.message to true
@@ -133,6 +136,32 @@ internal fun AidHomeScreen(navController: NavController) {
         scope.launch { refresh() }
     }
 
+    if (showServerDialog) {
+        AlertDialog(
+            onDismissRequest = { showServerDialog = false },
+            title = { Text("Adres serwera") },
+            text = {
+                OutlinedTextField(
+                    value = serverDraft,
+                    onValueChange = { serverDraft = it },
+                    label = { Text("Pusty = domyślny; laptop: http://IP:8000") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = serverDraft.trim().ifEmpty { AidSync.DEFAULT_SERVER_URL }
+                    serverUrl = url
+                    showServerDialog = false
+                    scope.launch { store.setServerUrl(url) }
+                }) { Text("Zapisz") }
+            },
+            dismissButton = { TextButton(onClick = { showServerDialog = false }) { Text("Anuluj") } },
+        )
+    }
+
     ContentScreen(toolBarConfig = ToolbarConfig(title = "Punkt wydawania")) { padding ->
         val s = state ?: return@ContentScreen
         val selected = s.selected
@@ -142,7 +171,6 @@ internal fun AidHomeScreen(navController: NavController) {
                 modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(s.action.actionName, style = MaterialTheme.typography.bodyMedium)
                 AidSectionTitle("Ten telefon nie ma aktywnego punktu")
                 Text("Wpisz kod z karty punktu.", style = MaterialTheme.typography.bodyLarge)
                 AidBigButton("Aktywuj punkt", onClick = { navController.navigate(NavItem.AidSetup) })
@@ -154,11 +182,13 @@ internal fun AidHomeScreen(navController: NavController) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(s.action.actionName, style = MaterialTheme.typography.bodyMedium)
-
             // Przełącznik profilu: tylko punkty aktywowane kodem; drugi punkt symulowany na tym
             // samym telefonie (osobne dane).
-            AidSectionTitle("Punkt: ${point.name} (${point.org})")
+            Text(
+                "Punkt: ${point.name} (${point.org})",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.active.forEach { p ->
                     val label = "${'A' + s.action.points.indexOf(p)} · ${p.org}"
@@ -207,14 +237,6 @@ internal fun AidHomeScreen(navController: NavController) {
 
             // Synchronizacja wybranego profilu z serwerem (KONTRAKTY §5).
             AidSectionTitle("Synchronizacja")
-            OutlinedTextField(
-                value = serverUrl.orEmpty(),
-                onValueChange = { serverUrl = it },
-                label = { Text("Adres serwera (laptop: http://IP:8000)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
             AidBigButton(
                 if (syncing) "Synchronizuję…" else "Synchronizuj ${point.org}",
                 onClick = { runSync(selected) },
@@ -233,6 +255,8 @@ internal fun AidHomeScreen(navController: NavController) {
             }
             Spacer(Modifier.height(8.dp))
             AidBigButton("Zapisane rekordy", onClick = { navController.navigate(NavItem.AidRecords) }, primary = false)
+            // Adres serwera ukryty: domyślny albo zapisany przy aktywacji. Zmiana tylko awaryjnie (laptop: http://IP:8000).
+            TextButton(onClick = { serverDraft = serverUrl.orEmpty(); showServerDialog = true }) { Text("Serwer") }
             AidPacketSection(onChanged = { scope.launch { refresh() } }) // LoRa/SMS: paczki RAZ1 (lora/WPIECIE.md)
         }
     }
