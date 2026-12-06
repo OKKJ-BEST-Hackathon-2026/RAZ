@@ -189,6 +189,7 @@ internal fun AidHomeScreen(navController: NavController) {
             }
             Spacer(Modifier.height(8.dp))
             AidBigButton("Zapisane rekordy", onClick = { navController.navigate(NavItem.AidRecords) }, primary = false)
+            AidPacketSection(onChanged = { scope.launch { refresh() } }) // LoRa/SMS: paczki RAZ1 (lora/WPIECIE.md)
         }
     }
 }

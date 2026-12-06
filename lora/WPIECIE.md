@@ -1,0 +1,44 @@
+# Wpięcie RAZ1 (SMS / LoRa) w aplikację: co jest gdzie
+
+Cała funkcja siedzi w **nowych plikach**. W kodzie A jest jedna linia.
+
+## Jedyna zmiana w pliku A
+`android/verifierApp/src/commonMain/kotlin/eu/europa/ec/euidi/verifier/aid/ui/AidHomeScreen.kt`,
+zaraz pod przyciskiem „Zapisane rekordy”:
+```kotlin
+AidPacketSection(onChanged = { scope.launch { refresh() } }) // LoRa/SMS: paczki RAZ1 (lora/WPIECIE.md)
+```
+Bez importów (ten sam pakiet `aid.ui`). Przy konflikcie: zostawić linie A i tę jedną linię.
+
+## Nowe pliki
+| Plik | Co robi |
+|---|---|
+| `aid/AidPacket.kt` | kodek RAZ1 (port `lora/compact.py`), `AidPacketService.export/import` na `AidStore` |
+| `aid/ui/PacketScreen.kt` | przycisk „Bez internetu: SMS / LoRa” + pełnoekranowe okno: przygotuj paczki, SMS / Udostępnij / Kopiuj, Wklej / Wczytaj |
+| `aid/ui/PacketTools.kt` + `.android.kt` + `.ios.kt` | SMS (`ACTION_SENDTO`, bez uprawnień), „Udostępnij” (`ACTION_SEND`), schowek |
+| `commonTest/.../AidPacketTest.kt` | te same bajty co Python (wektory), odrzucanie podróbek, dzielenie na SMS |
+| `commonTest/.../AidPacketVectors.kt` | **generowany** przez `python3 lora/make_vectors.py` |
+| `androidHostTest/.../AidPacketServiceTest.kt` | A wydaje → paczka → B wczytuje → CZERWONY, bez serwera |
+
+Nie zmieniamy: `AidStore`, `AidSync`, `AidModels`, `AidPlatform`, `NavItem`, `NavHost`, `action.json`, serwera.
+Odbiór używa istniejącego `AidStore.applySync` (pusty `accepted`, ten sam kursor, bez `last_sync`).
+
+## Zasady, które trzeba znać
+- Paczka **dopisuje** rekordy innych punktów, ale **nie odświeża** świeżości („dane z punktu B”).
+  CZERWONY działa od razu; ŻÓŁTY dla drogich zasobów zostaje do synchronizacji HTTP (nigdy fałszywy ZIELONY).
+- Pole `id_enc` (docs/OPS_INTEGRACJA.md) **nie jedzie paczką** (~256 B, nie mieści się w ramce LoRa).
+  Dojeżdża przez HTTP: telefon przy każdej synchronizacji wysyła wszystkie własne rekordy.
+- Ten sam rekord przysłany paczką i potem przez HTTP to ten sam `id` i ta sama treść, więc serwer nie zgłosi 409.
+
+## Testy
+```bash
+cd android && ./gradlew :verifierApp:testAndroidHostTest   # nazwa zadania: patrz Gradle → verifierApp → verification
+python3 -m unittest lora/test_compact.py -v
+```
+Po zmianie formatu w `compact.py`: `python3 lora/make_vectors.py` (odświeża wektory dla Kotlina).
+
+## Demo na jednym telefonie
+1. Profil A → wydanie osuszacza.
+2. „Bez internetu: SMS / LoRa” → SMS → „Przygotuj paczki” → **SMS** → wyślij na własny numer.
+3. Przychodzi SMS → skopiuj → profil B → „Bez internetu…” → **Wklej** → **Wczytaj**.
+4. Ta sama osoba w B → CZERWONY „Wydano w punkcie A (OPS)”, bez internetu.
