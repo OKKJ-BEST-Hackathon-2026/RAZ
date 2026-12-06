@@ -102,6 +102,27 @@
   .note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
   #err { color: var(--red); font-weight: 700; }
 
+  /* Odkrywanie tożsamości (OPS) */
+  .actions button.reveal { border-color: var(--navy); color: var(--navy); margin-top: .35rem; }
+  .identity { grid-column: 1 / -1; background: #fff7ed; border: 2px dashed var(--amber); border-radius: 12px; padding: .6rem .9rem; }
+  .identity .h { display: flex; justify-content: space-between; align-items: center; gap: .8rem; font-size: .85rem; font-weight: 700; color: var(--amber); }
+  .identity .h button { font: inherit; font-size: .85rem; font-weight: 700; padding: .2rem .7rem; border-radius: 8px; border: 2px solid var(--amber); background: #fff; color: var(--amber); cursor: pointer; }
+  .identity ul { margin: .35rem 0 0; padding-left: 1.2rem; font-size: 1.15rem; }
+  .identity li b { font-size: 1.25rem; }
+  dialog { border: none; border-radius: 16px; padding: 1.2rem 1.4rem; width: min(36rem, 92vw); box-shadow: 0 20px 50px rgba(15,23,42,.35); }
+  dialog::backdrop { background: rgba(11,31,58,.55); }
+  dialog h3 { margin: 0 0 .3rem; font-size: 1.3rem; }
+  dialog p { margin: .2rem 0 .8rem; color: var(--muted); font-size: .9rem; }
+  dialog label { display: block; font-weight: 700; font-size: .9rem; margin: .7rem 0 .25rem; }
+  dialog input, dialog select { width: 100%; font: inherit; font-size: 1rem; padding: .45rem .6rem; border: 2px solid var(--line); border-radius: 8px; }
+  dialog .row { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+  dialog .row button { font: inherit; font-weight: 800; padding: .5rem 1.1rem; border-radius: 10px; border: 2px solid var(--line); background: #fff; cursor: pointer; }
+  dialog .row button.go { background: var(--navy); border-color: var(--navy); color: #fff; }
+  #revealErr { color: var(--red); font-weight: 700; font-size: .9rem; min-height: 1.2em; margin-top: .5rem; }
+  .audit { width: 100%; border-collapse: collapse; font-size: 1rem; }
+  .audit th, .audit td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+  .audit th { font-size: .8rem; text-transform: uppercase; color: var(--muted); }
+
   @media (max-width: 1000px) {
     main { grid-template-columns: 1fr; }
     .kpis { grid-template-columns: repeat(2, 1fr); }
@@ -142,7 +163,33 @@
       Agregat wydajemy tylko przy świeżych danych (do 6 h).</div>
   </section>
 
+  <section class="wide" id="auditBox" hidden>
+    <h2>Dziennik odkryć tożsamości</h2>
+    <div id="audit"></div>
+    <div class="note">Tożsamość można odkryć tylko dla oznaczonego duplikatu. Każda próba, także odrzucona, zostaje w dzienniku.</div>
+  </section>
 </main>
+
+<dialog id="revealDlg">
+  <form method="dialog" id="revealForm">
+    <h3>Odkryj tożsamość</h3>
+    <p id="revealWhat"></p>
+    <label for="revealWho">Kto odkrywa (imię i nazwisko pracownika OPS)</label>
+    <input id="revealWho" required minlength="2" maxlength="80" autocomplete="name">
+    <label for="revealWhy">Powód</label>
+    <select id="revealWhy" required>
+      <option value="">— wybierz —</option>
+      <option>Wyjaśnienie podwójnego odbioru z mieszkańcem</option>
+      <option>Sprawdzenie, czy to dwie różne osoby (kolizja)</option>
+      <option>Zgłoszenie podejrzenia nadużycia</option>
+    </select>
+    <div id="revealErr"></div>
+    <div class="row">
+      <button type="button" id="revealCancel">Anuluj</button>
+      <button type="submit" class="go" id="revealGo">Odkryj</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
 "use strict";
@@ -164,6 +211,9 @@ const FRESH_WARN_S = 6 * 3600; // jak max_age_h agregatu
 
 const STATE_URL = "/api/v1/state";
 const DECISION_URL = "/api/v1/decision";
+const REVEAL_URL = "/api/v1/ops/reveal";
+const OPS_STATUS_URL = "/api/v1/ops/status";
+const AUDIT_URL = "/api/v1/ops/audit";
 const MOCK_URLS = ["/static/mock_state.json", "mock_state.json"];
 const REFRESH_MS = 3000;
 const forceMock = new URLSearchParams(location.search).has("mock");
@@ -171,6 +221,11 @@ const forceMock = new URLSearchParams(location.search).has("mock");
 let mode = null;            // "live" | "mock"
 let lastData = null;
 let busy = false;
+let ops = null;             // null: nie wiadomo, "missing": serwer bez modułu OPS, {enabled, reason}
+const revealed = {};        // flagKey → { records, until } — tylko w pamięci, chowane po 60 s
+const mockAudit = [];
+let revealFlag = null;
+const REVEAL_SHOW_MS = 60 * 1000;
 let seenFlags = null;       // klucze flag z poprzedniego odświeżenia (podświetlenie nowych)
 const mockDecisions = {};   // tryb testowy: decyzje tylko w pamięci przeglądarki
 
@@ -298,14 +353,122 @@ function renderFlags(flags) {
     const buttons = DECISIONS.map(([value, label, hint]) =>
       el("button", { class: f.decision === value ? "sel-" + value : "", title: hint,
                      onclick: (e) => decide(f, value, e.currentTarget) }, label));
+    if (opsAvailable()) {
+      buttons.push(el("button", { class: "reveal", title: "Tylko dla duplikatu, zapisywane w dzienniku",
+                                  onclick: () => openReveal(f) }, "ODKRYJ TOŻSAMOŚĆ"));
+    }
+    const shown = revealed[flagKey(f)];
+    const identityBox = shown && Date.now() < shown.until ? renderIdentity(f, shown) : null;
     box.append(el("div", { class: "flag" + (f.decision ? " done" : "") + (isNew(f) ? " new" : "") },
       el("div", {},
         el("div", { class: "flag-title" },
           `${resName(f.resource)}: ${f.records.length}× ta sama osoba`, status,
           el("span", { class: "fp", title: "pseudonim osoby: " + f.fp }, "pseudonim " + f.fp.slice(0, 8) + "…")),
         el("div", { class: "visits" }, visits)),
-      el("div", { class: "actions" }, buttons)));
+      el("div", { class: "actions" }, buttons),
+      identityBox));
   }
+}
+
+// --- odkrywanie tożsamości (OPS) ---------------------------------------------
+function opsAvailable() {
+  return mode === "mock" || (ops && ops !== "missing" && ops.enabled);
+}
+
+function renderIdentity(f, shown) {
+  const secs = Math.max(0, Math.round((shown.until - Date.now()) / 1000));
+  const items = shown.records.map((r) => {
+    const who = r.identity
+      ? [el("b", {}, `${r.identity.family_name} ${r.identity.given_name}`), `, ur. ${r.identity.birth_date}`]
+      : [el("i", {}, r.note || "brak danych")];
+    return el("li", {}, who, ` · ${pointName(r.point_id)}, ${hhmm(r.device_ts)}`);
+  });
+  return el("div", { class: "identity" },
+    el("div", { class: "h" },
+      `ODKRYTA TOŻSAMOŚĆ${shown.mock ? " (DANE TESTOWE)" : ""} · zapisano w dzienniku · zniknie za ${secs} s`,
+      el("button", { onclick: () => { delete revealed[flagKey(f)]; render(lastData); } }, "Ukryj")),
+    el("ul", {}, items));
+}
+
+function openReveal(f) {
+  revealFlag = f;
+  document.getElementById("revealWhat").textContent =
+    `${resName(f.resource)}, pseudonim ${f.fp.slice(0, 8)}…, ${f.records.length} wydania. Dane zobaczysz tylko na tym ekranie przez 60 s.`;
+  document.getElementById("revealWho").value = localStorage.getItem("raz-operator") || "";
+  document.getElementById("revealWhy").value = "";
+  document.getElementById("revealErr").textContent = "";
+  document.getElementById("revealDlg").showModal();
+}
+
+async function submitReveal(ev) {
+  ev.preventDefault();
+  const f = revealFlag;
+  const operator = document.getElementById("revealWho").value.trim();
+  const reason = document.getElementById("revealWhy").value;
+  const errBox = document.getElementById("revealErr");
+  if (operator.length < 2 || !reason) { errBox.textContent = "Wpisz, kto odkrywa, i wybierz powód."; return; }
+  localStorage.setItem("raz-operator", operator);
+  const go = document.getElementById("revealGo");
+  go.disabled = true;
+  try {
+    let records, isMock = false;
+    if (mode !== "live") {
+      isMock = true;
+      records = f.records.map((r) => ({ ...r, identity: { family_name: "Kowalska", given_name: "Anna", birth_date: "1975-03-14" } }));
+      mockAudit.unshift({ ts: new Date().toISOString(), operator, reason, fp: f.fp, resource: f.resource, records: records.length, result: "ODKRYTO" });
+    } else {
+      const r = await fetch(REVEAL_URL, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fp: f.fp, resource: f.resource, operator, reason }),
+      });
+      if (r.status === 404) throw new Error("serwer nie ma jeszcze modułu odkrywania tożsamości");
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || "serwer odpowiedział " + r.status);
+      records = body.records;
+    }
+    revealed[flagKey(f)] = { records, until: Date.now() + REVEAL_SHOW_MS, mock: isMock };
+    document.getElementById("revealDlg").close();
+    render(lastData);
+    refreshAudit();
+  } catch (e) {
+    errBox.textContent = "Nie odkryto: " + e.message;
+    refreshAudit();
+  } finally {
+    go.disabled = false;
+  }
+}
+
+async function refreshOps() {
+  if (mode !== "live") return;
+  try {
+    const r = await fetch(OPS_STATUS_URL, { cache: "no-store" });
+    ops = r.status === 404 ? "missing" : r.ok ? await r.json() : ops;
+  } catch (_) { /* zostaw poprzedni stan */ }
+}
+
+async function refreshAudit() {
+  const box = document.getElementById("audit");
+  const wrap = document.getElementById("auditBox");
+  let entries = null, note = null;
+  if (mode === "mock") {
+    entries = mockAudit;
+  } else if (ops === "missing") {
+    note = "Moduł odkrywania tożsamości nie jest jeszcze włączony na serwerze.";
+  } else {
+    try { entries = (await getJson(AUDIT_URL)).entries; } catch (_) { note = "Nie udało się pobrać dziennika."; }
+    if (ops && ops.enabled === false) note = "Odkrywanie wyłączone: " + ops.reason + ".";
+  }
+  wrap.hidden = false;
+  box.replaceChildren();
+  if (note) box.append(el("div", { class: "note" }, note));
+  if (!entries) return;
+  if (!entries.length) { box.append(el("div", { class: "note" }, "Na razie nikt nie odkrywał tożsamości.")); return; }
+  box.append(el("table", { class: "audit" },
+    el("thead", {}, el("tr", {}, ["Kiedy", "Kto", "Powód", "Duplikat", "Wynik"].map((h) => el("th", {}, h)))),
+    el("tbody", {}, entries.slice(0, 10).map((a) => el("tr", {},
+      el("td", {}, hhmm(a.ts)), el("td", {}, a.operator), el("td", {}, a.reason),
+      el("td", {}, `${resName(a.resource)} · ${a.fp.slice(0, 8)}…`),
+      el("td", {}, el("span", { class: "pill " + (a.result === "ODKRYTO" ? "warn" : "bad") }, a.result)))))));
 }
 
 function render(data) {
@@ -354,7 +517,9 @@ async function refresh() {
       const data = await getJson(STATE_URL);
       mode = "live";
       setConn("live", "NA ŻYWO");
+      await refreshOps();
       render(data);
+      refreshAudit();
       return;
     } catch (_) { /* zapas niżej */ }
   }
@@ -366,6 +531,7 @@ async function refresh() {
     }
     setConn("mock", forceMock ? "DANE TESTOWE" : "DANE TESTOWE · SERWER NIE ODPOWIADA");
     render(mock);
+    refreshAudit();
   } else {
     setConn("down", "BRAK POŁĄCZENIA Z SERWEREM");
     if (lastData) render(lastData);
@@ -400,6 +566,8 @@ async function decide(flag, status, button) {
   refresh();
 }
 
+document.getElementById("revealForm").addEventListener("submit", submitReveal);
+document.getElementById("revealCancel").addEventListener("click", () => document.getElementById("revealDlg").close());
 refresh();
 setInterval(refresh, REFRESH_MS);
 </script>
