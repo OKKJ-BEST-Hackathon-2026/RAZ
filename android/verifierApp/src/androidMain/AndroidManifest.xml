@@ -15,4 +15,17 @@
   ~ governing permissions and limitations under the Licence.
   -->
 
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- AID: automatyczny odbiór paczek RAZ1 z SMS-ów (aid/AidSmsReceiver.kt, lora/WPIECIE.md) -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <application>
+        <receiver
+            android:name="eu.europa.ec.euidi.verifier.aid.AidSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
