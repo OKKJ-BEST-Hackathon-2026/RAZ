@@ -44,4 +44,20 @@ internal sealed interface NavItem {
 
     @Serializable
     data object QrScan : NavItem
+
+    // AID: nasze ekrany (pakiet aid/ui)
+    @Serializable
+    data object AidHome : NavItem
+
+    @Serializable
+    data object AidResult : NavItem
+
+    @Serializable
+    data object AidManual : NavItem
+
+    @Serializable
+    data object AidRecords : NavItem
+
+    @Serializable
+    data object AidEid : NavItem
 }

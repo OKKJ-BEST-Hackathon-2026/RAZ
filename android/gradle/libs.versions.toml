@@ -26,6 +26,9 @@ kotlinxDatetime = "0.8.0"
 # Persistence — DataStore & Okio
 dataStore = "1.3.0"
 okio = "3.18.2"
+# AID: e-dowód przez NFC (docs/KONTRAKTY.md §1)
+jmrtd = "0.8.11"
+scuba = "0.1.2"
 
 # Networking — Ktor
 ktor = "3.6.1"
@@ -82,6 +85,9 @@ koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", ver
 androidx-datastore-preferences-core = { module = "androidx.datastore:datastore-preferences-core", version.ref = "dataStore" }
 androidx-datastore-core-okio = { module = "androidx.datastore:datastore-core-okio", version.ref = "dataStore" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+# AID: e-dowód przez NFC
+jmrtd = { module = "org.jmrtd:jmrtd", version.ref = "jmrtd" }
+scuba-sc-android = { module = "net.sf.scuba:scuba-sc-android", version.ref = "scuba" }
 
 # Networking — Ktor
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }

@@ -10,4 +10,5 @@ import org.koin.dsl.module
 internal actual fun aidModule() = module {
     single { AidStore(FileSystem.SYSTEM, androidContext().filesDir.resolve("aid").toOkioPath()) }
     single { AidEngine(store = get()) }
+    single { AidSync(store = get()) }
 }

@@ -39,6 +39,8 @@
         android:maxSdkVersion="30" />
 
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- AID: odczyt e-dowodu przez NFC -->
+    <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
@@ -46,8 +48,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- AID: usesCleartextTraffic: demo synchronizuje z laptopem po http:// w sieci hotspotu;
+         we wdrożeniu HTTPS (docs/KONTRAKTY.md §8). -->
     <application
         android:name=".VerifierApplication"
+        android:usesCleartextTraffic="true"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"

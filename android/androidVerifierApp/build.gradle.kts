@@ -90,6 +90,9 @@ configure<ApplicationExtension> {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // AID: BouncyCastle (zależność JMRTD) ma te same pliki licencji/OSGi w kilku jarach
+            excludes += "/META-INF/{LICENSE.md,LICENSE.txt,NOTICE.md}"
+            pickFirsts += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 

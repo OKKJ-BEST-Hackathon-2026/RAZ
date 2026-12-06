@@ -67,8 +67,13 @@ internal sealed interface Decision {
     /** ZIELONY: można wydać. */
     data object Green : Decision
 
-    /** CZERWONY: limit wyczerpany; ostatnie wydanie/rezerwacja w punkcie [pointId] o [deviceTs]. */
-    data class Red(val pointId: String, val org: String, val deviceTs: String) : Decision
+    /** CZERWONY: limit wyczerpany; ostatni aktywny wpis ([kind]: wydanie albo rezerwacja) w punkcie [pointId] o [deviceTs]. */
+    data class Red(
+        val pointId: String,
+        val org: String,
+        val deviceTs: String,
+        val kind: RecordKind = RecordKind.ISSUE,
+    ) : Decision
 
     /** ŻÓŁTY: zasób drogi, dane z punktu [pointId] nieświeże (lub nigdy) → wolno tylko rezerwować. */
     data class Yellow(val pointId: String, val lastSync: String?) : Decision

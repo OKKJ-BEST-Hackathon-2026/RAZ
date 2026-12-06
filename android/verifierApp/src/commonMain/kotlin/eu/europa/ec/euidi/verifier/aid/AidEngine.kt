@@ -59,7 +59,7 @@ internal object DecisionRules {
         if (active.size >= resource.limit) {
             val last = active.maxBy { parseOrNull(it.deviceTs) ?: Instant.DISTANT_PAST }
             val org = action.point(last.pointId)?.org ?: last.pointId
-            return Decision.Red(last.pointId, org, last.deviceTs)
+            return Decision.Red(last.pointId, org, last.deviceTs, last.kind)
         }
         if (resource.expensive) {
             val maxAge = (resource.maxAgeH ?: 0).hours
@@ -106,8 +106,15 @@ internal class AidEngine(
     suspend fun reserve(pointId: String, fp: String, resourceCode: String, source: IdSource): AidRecord =
         record(pointId, fp, resourceCode, source, RecordKind.RESERVE) { it !is Decision.Red }
 
-    /** „Anuluj”: rekord VOID wskazujący [ref] (rekordy są niezmienne). */
+    /** Czy własny rekord ISSUE/RESERVE profilu można jeszcze anulować. */
+    fun canVoid(pointId: String, ref: AidRecord, records: List<AidRecord>): Boolean =
+        ref.pointId == pointId &&
+            (ref.kind == RecordKind.ISSUE || ref.kind == RecordKind.RESERVE) &&
+            records.none { it.kind == RecordKind.VOID && it.ref == ref.id }
+
+    /** „Anuluj”: rekord VOID wskazujący [ref] (rekordy są niezmienne). Tylko własne, nieanulowane. */
     suspend fun void(pointId: String, ref: AidRecord): AidRecord {
+        check(canVoid(pointId, ref, store.records(pointId))) { "Tego rekordu nie można anulować" }
         val r = AidRecord(
             id = newUuid(), pointId = pointId, kind = RecordKind.VOID, ref = ref.id,
             fp = ref.fp, resource = ref.resource, source = ref.source, deviceTs = nowIso(),

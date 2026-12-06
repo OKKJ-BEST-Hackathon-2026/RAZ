@@ -71,6 +71,8 @@ internal sealed interface TransferStatusViewModelContract {
             data class NavigateToShowDocumentsScreen(
                 val receivedDocuments: List<ReceivedDocumentUi>,
             ) : Navigation
+
+            data object NavigateToAidResult : Navigation // AID: nasz ekran wyniku
         }
     }
 }
@@ -215,6 +217,18 @@ internal class TransferStatusViewModel(
     }
 
     private suspend fun showDocumentResults(receivedDocs: ReceivedDocumentsDomain) {
+        // AID: zaufany PID → osoba tylko w pamięci → nasz ekran wyniku; inaczej ekran UE bez zmian.
+        val pid = receivedDocs.documents.firstOrNull {
+            it.isTrusted && it.docType == eu.europa.ec.euidi.verifier.domain.config.model.AttestationType.Pid.docType
+        }
+        if (pid != null) {
+            eu.europa.ec.euidi.verifier.aid.PersonHolder.fromWalletClaims(pid.claims.mapKeys { it.key.label })
+                .onSuccess { eu.europa.ec.euidi.verifier.aid.PersonHolder.set(it) }
+                .onFailure { eu.europa.ec.euidi.verifier.aid.PersonHolder.fail(it.message ?: "Błąd danych z portfela") }
+            setEffect { TransferStatusViewModelContract.Effect.Navigation.NavigateToAidResult }
+            return
+        }
+
         val transformedDocuments = transferStatusInteractor.transformToReceivedDocumentsUi(
             requestedDocuments = uiState.value.requestedDocs,
             receivedDocuments = receivedDocs.documents

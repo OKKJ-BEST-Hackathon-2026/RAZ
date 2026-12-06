@@ -52,8 +52,20 @@ class AidEngineTest {
 
     @Test
     fun reservationCountsTowardsLimit() {
-        assertEquals(Decision.Red("P-A", "OPS", "2026-12-06T09:14:03Z"),
+        // CZERWONY, ale z informacją, że to rezerwacja (napis „Zarezerwowano”, nie „Wydano”).
+        assertEquals(Decision.Red("P-A", "OPS", "2026-12-06T09:14:03Z", RecordKind.RESERVE),
             decide(listOf(rec("a1", "P-A", kind = RecordKind.RESERVE))))
+    }
+
+    @Test
+    fun redKindIsFromLatestActiveRecord() {
+        val big = action.copy(resources = listOf(osuszacz.copy(limit = 2)))
+        val records = listOf(
+            rec("b1", "P-B", kind = RecordKind.RESERVE, ts = "2026-12-06T08:00:00Z"),
+            rec("a1", "P-A", kind = RecordKind.ISSUE, ts = "2026-12-06T10:30:00Z"),
+        )
+        val d = DecisionRules.decide(big, "P-B", records, emptyMap(), "fpA", big.resources[0], now)
+        assertEquals(RecordKind.ISSUE, (d as Decision.Red).kind)
     }
 
     @Test

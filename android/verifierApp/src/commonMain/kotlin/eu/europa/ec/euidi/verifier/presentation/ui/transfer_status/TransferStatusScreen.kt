@@ -162,6 +162,13 @@ private fun handleNavigationEffect(
             )
             navController.navigate(NavItem.ShowDocuments)
         }
+
+        // AID: wynik na naszym ekranie; skan i połączenie znikają ze stosu (Wstecz wraca na start punktu).
+        is TransferStatusViewModelContract.Effect.Navigation.NavigateToAidResult -> {
+            navController.navigate(NavItem.AidResult) {
+                popUpTo(NavItem.AidHome)
+            }
+        }
     }
 }
 
