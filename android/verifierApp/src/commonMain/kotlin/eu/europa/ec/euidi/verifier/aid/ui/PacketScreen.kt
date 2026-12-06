@@ -41,8 +41,10 @@ import eu.europa.ec.euidi.verifier.aid.AidPacket
 import eu.europa.ec.euidi.verifier.aid.AidPacketException
 import eu.europa.ec.euidi.verifier.aid.AidPacketService
 import eu.europa.ec.euidi.verifier.aid.AidSmsInbox
+import eu.europa.ec.euidi.verifier.aid.AidSmsOutbox
 import eu.europa.ec.euidi.verifier.aid.AidStore
 import eu.europa.ec.euidi.verifier.aid.SmsImport
+import eu.europa.ec.euidi.verifier.aid.SmsSendResult
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -55,6 +57,11 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
     val auto = rememberSmsAutoReceive()
     var lastSms by remember { mutableStateOf<SmsImport?>(null) }
+    val send = rememberSmsAutoSend()
+    var lastSend by remember { mutableStateOf<SmsSendResult?>(null) }
+    val scope = rememberCoroutineScope()
+    // Wyniki wysyłki: z budzika co 30 minut (także gdy ekran był zamknięty) i z „Wyślij teraz”.
+    LaunchedEffect(Unit) { AidSmsOutbox.events.collect { lastSend = it } }
     // SMS z paczką RAZ1 wczytany w tle (AidSmsReceiver): odśwież ekran startowy i pokaż wynik.
     LaunchedEffect(Unit) {
         AidSmsInbox.events.collect {
@@ -72,6 +79,31 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
             }
         }
     }
+    if (send.enabled) {
+        Text(
+            "Automatyczna wysyłka SMS do …${send.number.takeLast(3)}: co ${AidSmsOutbox.INTERVAL_MIN} min ✓", // numer skrócony: ekran bywa na rzutniku
+            color = AidColors.Green,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch { lastSend = send.sendPending() ?: SmsSendResult(0, 0, 0, null) }
+            }, modifier = Modifier.weight(1f)) { Text("Wyślij teraz") }
+            OutlinedButton(onClick = {
+                send.disable()
+                lastSend = null
+            }, modifier = Modifier.weight(1f)) { Text("Wyłącz automat") }
+        }
+    } else if (send.supported && send.number.isNotBlank()) {
+        // Automat był ustawiony i wyłączony: włączenie jednym przyciskiem (numer zapamiętany).
+        OutlinedButton(onClick = { send.enable(send.number) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Włącz automatyczną wysyłkę SMS (co ${AidSmsOutbox.INTERVAL_MIN} min)")
+        }
+    }
+    lastSend?.let {
+        val text = if (it.messages == 0 && it.failed == 0) "Nic nie czeka na wysłanie" else it.message()
+        Text(text, color = if (it.failed == 0) AidColors.Green else AidColors.Red, fontWeight = FontWeight.SemiBold)
+    }
     lastSms?.let {
         val color = when {
             it.newRecords > 0 -> AidColors.Green
@@ -85,7 +117,7 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
             onDismissRequest = { open = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            PacketScreen(onClose = { open = false }, onChanged = onChanged)
+            PacketScreen(onClose = { open = false }, onChanged = onChanged, send = send)
         }
     }
 }
@@ -96,7 +128,7 @@ private enum class Carrier(val label: String, val maxChars: Int) {
 }
 
 @Composable
-private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit) {
+private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit, send: SmsAutoSend) {
     val store = koinInject<AidStore>()
     val service = remember(store) { AidPacketService(store) }
     val tools = rememberPacketTools()
@@ -214,6 +246,40 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit) {
                     }
                 }
             }
+        }
+
+        // --- automatyczna wysyłka ---
+        if (send.supported) {
+            AidSectionTitle("Automatyczna wysyłka SMS")
+            var number by remember { mutableStateOf(send.number) }
+            OutlinedTextField(
+                value = number,
+                onValueChange = { number = it },
+                label = { Text("Numer drugiego punktu (jeden telefon: własny numer)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (send.enabled) {
+                Text(
+                    "Włączona: co ${AidSmsOutbox.INTERVAL_MIN} minut nowe rekordy tego punktu idą SMS-em same " +
+                        "(także przy zamkniętej aplikacji i po restarcie telefonu). Od razu: „Wyślij teraz” na ekranie startowym.",
+                    color = AidColors.Green,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { send.enable(number) }, modifier = Modifier.weight(1f)) { Text("Zapisz numer") }
+                    OutlinedButton(onClick = { send.disable() }, modifier = Modifier.weight(1f)) { Text("Wyłącz") }
+                }
+            } else {
+                AidBigButton("Włącz automatyczną wysyłkę", onClick = { send.enable(number) }, enabled = number.any { it.isDigit() })
+            }
+            Text(
+                "Każdy rekord idzie raz, po potwierdzeniu od sieci. Bez zasięgu czeka do następnej rundy. " +
+                    "Ręczna wysyłka (SMS / LoRa powyżej) działa niezależnie od automatu. " +
+                    "Odbiorca dopisuje tylko to, czego nie ma, więc powtórka niczego nie dubluje.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         // --- odbiór ---

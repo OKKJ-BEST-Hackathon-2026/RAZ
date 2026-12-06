@@ -23,6 +23,12 @@ Bez importów (ten sam pakiet `aid.ui`). Przy konflikcie: zostawić linie A i t�
 | `androidMain/.../aid/AidSmsReceiver.kt` | odbiornik systemowy SMS (`RECEIVE_SMS`); bierze tylko treści z `RAZ1.` |
 | `aid/ui/SmsAutoReceive.kt` + `.android.kt` + `.ios.kt` | przycisk „Włącz automatyczny odbiór SMS” (pytanie o uprawnienie) |
 | `androidHostTest/.../AidSmsInboxTest.kt` | SMS z A → B CZERWONY; zwykły SMS ignorowany; podróbka odrzucona |
+| `aid/AidSmsOutbox.kt` | automatyczna wysyłka: które własne rekordy jeszcze nie poszły, podział na SMS-y |
+| `androidMain/.../aid/AidSmsSender.kt` | wysyłka `SmsManager` (`SEND_SMS`) z potwierdzeniem od sieci; pamięta `id` wysłanych; budzik co 30 min |
+| `androidMain/.../aid/AidSmsAlarmReceiver.kt` | budzik: runda wysyłki i ustawienie następnej |
+| `androidMain/.../aid/AidSmsBootReceiver.kt` | po restarcie telefonu / aktualizacji: automat wraca sam (jeśli włączony) |
+| `aid/ui/SmsAutoSend.kt` + `.android.kt` + `.ios.kt` | numer drugiego punktu, „Włącz automatyczną wysyłkę” |
+| `androidHostTest/.../AidSmsOutboxTest.kt` | idą tylko własne, niewysłane rekordy; SMS z A → B CZERWONY |
 
 Manifest `verifierApp/src/androidMain/AndroidManifest.xml` (był pusty): uprawnienie `RECEIVE_SMS` i odbiornik, oznaczone `AID:`.
 
@@ -49,6 +55,20 @@ Pod przyciskiem „Bez internetu…” jest „Włącz automatyczny odbiór SMS�
 wczytuje się sam: przechodzi te same kontrole (znacznik akcji, podpis MAC), trafia do każdego profilu na
 telefonie oprócz nadawcy, pokazuje się dymek „SMS RAZ1: dopisano 1 rekord z OPS”. Zwykłe SMS-y są pomijane,
 nic nie jest logowane. We wdrożeniu przez Sklep Play: SMS User Consent API zamiast `RECEIVE_SMS`.
+
+## Automatyczna wysyłka SMS (co 30 minut)
+W „Bez internetu…” → „Automatyczna wysyłka SMS”: numer drugiego punktu (na jednym telefonie: własny) →
+„Włącz automatyczną wysyłkę” (Android pyta o `SEND_SMS`). Co 30–40 minut (budzik systemowy z oknem 10 min, także
+przy zamkniętej aplikacji) aplikacja wysyła własne, jeszcze niewysłane rekordy wybranego profilu; jeśli nic nie czeka,
+nie wysyła nic. Na ekranie startowym: „Wyślij zaległe SMS-em teraz” (np. na demo). Rekord liczy się jako wysłany
+dopiero po potwierdzeniu od sieci; bez zasięgu czeka do następnej rundy. Powtórka niczego nie dubluje (odbiorca
+scala po `id`). Ręczna wysyłka (Przygotuj paczki → SMS / Udostępnij do Meshtastic / Kopiuj) działa niezależnie.
+Po restarcie telefonu i po aktualizacji aplikacji automat wraca sam (`RECEIVE_BOOT_COMPLETED`), jeśli był włączony.
+W głębokim uśpieniu telefonu (Doze) zwykły budzik jest odkładany; zapasowy budzik „także w uśpieniu” robi rundę
+najpóźniej po ok. 70 min. Wyłączenie: „Wyłącz automat” na ekranie startowym albo „Wyłącz” w „Bez internetu…”;
+wyłączony automat nie wysyła nic i nie wraca po restarcie. Nie działa po „Wymuś zatrzymanie” (blokada Androida).
+Kolejność łączy: internet → synchronizacja HTTP, sieć komórkowa → SMS (automat), brak sieci → ta sama paczka
+przez LoRę/Meshtastic („Udostępnij”; automatycznie dopiero ze sprzętem).
 
 ## Demo na jednym telefonie
 1. Profil A → wydanie osuszacza.

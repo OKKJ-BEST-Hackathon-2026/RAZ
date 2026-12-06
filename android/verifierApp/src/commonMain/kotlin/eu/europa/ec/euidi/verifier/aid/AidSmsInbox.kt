@@ -12,19 +12,20 @@ internal data class SmsImport(
     val rejected: Int,
 ) {
     fun message(): String = when {
-        newRecords > 0 -> "SMS RAZ1: dopisano ${plural(newRecords)} z ${fromOrgs.joinToString()}"
+        newRecords > 0 -> "SMS RAZ1: dopisano ${recordsPl(newRecords)} z ${fromOrgs.joinToString()}"
         rejected > 0 -> "SMS RAZ1 odrzucony: zły podpis albo inna akcja"
         else -> "SMS RAZ1: nic nowego (już mamy te rekordy)"
     }
+}
 
-    private fun plural(n: Int): String {
-        val word = when {
-            n == 1 -> "rekord"
-            n % 10 in 2..4 && n % 100 !in 12..14 -> "rekordy"
-            else -> "rekordów"
-        }
-        return "$n $word"
+/** „1 rekord”, „3 rekordy”, „5 rekordów”. */
+internal fun recordsPl(n: Int): String {
+    val word = when {
+        n == 1 -> "rekord"
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "rekordy"
+        else -> "rekordów"
     }
+    return "$n $word"
 }
 
 internal object AidSmsInbox {
