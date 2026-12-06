@@ -98,13 +98,23 @@ internal class AidEngine(
         }
     }
 
-    /** „Wydaj”: tylko przy ZIELONYM. Zwraca zapisany rekord. */
-    suspend fun issue(pointId: String, fp: String, resourceCode: String, source: IdSource): AidRecord =
-        record(pointId, fp, resourceCode, source, RecordKind.ISSUE) { it is Decision.Green }
+    /** „Wydaj”: tylko przy ZIELONYM. Zwraca zapisany rekord. [idEnc] to szyfrogram OPS albo null. */
+    suspend fun issue(
+        pointId: String,
+        fp: String,
+        resourceCode: String,
+        source: IdSource,
+        idEnc: String? = null,
+    ): AidRecord = record(pointId, fp, resourceCode, source, RecordKind.ISSUE, idEnc) { it is Decision.Green }
 
     /** „Rezerwuj”: przy ZIELONYM lub ŻÓŁTYM (KONTRAKTY §2, §6). */
-    suspend fun reserve(pointId: String, fp: String, resourceCode: String, source: IdSource): AidRecord =
-        record(pointId, fp, resourceCode, source, RecordKind.RESERVE) { it !is Decision.Red }
+    suspend fun reserve(
+        pointId: String,
+        fp: String,
+        resourceCode: String,
+        source: IdSource,
+        idEnc: String? = null,
+    ): AidRecord = record(pointId, fp, resourceCode, source, RecordKind.RESERVE, idEnc) { it !is Decision.Red }
 
     /** Czy własny rekord ISSUE/RESERVE profilu można jeszcze anulować. */
     fun canVoid(pointId: String, ref: AidRecord, records: List<AidRecord>): Boolean =
@@ -129,13 +139,14 @@ internal class AidEngine(
         resourceCode: String,
         source: IdSource,
         kind: RecordKind,
+        idEnc: String?,
         allowed: (Decision) -> Boolean,
     ): AidRecord {
         val decision = evaluate(pointId, fp).first { it.resource.code == resourceCode }.decision
         check(allowed(decision)) { "$kind niedozwolone: $decision" }
         val r = AidRecord(
             id = newUuid(), pointId = pointId, kind = kind, fp = fp,
-            resource = resourceCode, source = source, deviceTs = nowIso(),
+            resource = resourceCode, source = source, deviceTs = nowIso(), idEnc = idEnc,
         )
         store.append(pointId, r)
         return r

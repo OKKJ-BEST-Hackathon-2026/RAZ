@@ -8,3 +8,10 @@ internal actual fun stripDiacritics(s: String): String = TODO("iOS nieużywany")
 internal actual fun newUuid(): String = TODO("iOS nieużywany")
 
 internal actual fun nowIso(): String = TODO("iOS nieużywany")
+
+internal actual fun encryptIdentity(
+    publicKeyB64u: String,
+    family: String,
+    given: String,
+    birthDate: String,
+): String? = null
