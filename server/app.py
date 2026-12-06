@@ -28,6 +28,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
+import ops
+
 HERE = Path(__file__).resolve().parent
 with (HERE.parent / "shared" / "action.json").open(encoding="utf-8") as file:
     ACTION = json.load(file)
@@ -81,6 +83,8 @@ class Record(Payload):
     resource: StrictStr
     source: Literal["EUDI", "EID_NFC", "MANUAL"]
     device_ts: StrictStr
+    # Szyfrogram OPS jest przechowywany osobno; RECORD_FIELDS pozostaje bez zmian.
+    id_enc: StrictStr | None = None
 
 
 class SyncRequest(Payload):
@@ -119,6 +123,12 @@ def validate_record(record: Record, point_id: str) -> None:
     validate_key(record.fp, record.resource)
     if not valid_uuid(record.id):
         raise HTTPException(422, "Nieprawidłowy identyfikator rekordu")
+    if record.id_enc is not None:
+        # RSA-2048: dokładnie 256 bajtów, 342 znaki base64url bez paddingu.
+        if (record.kind == "VOID" or len(record.id_enc) != 342
+                or not ops.valid_id_enc(record.id_enc)
+                or record.id_enc[-1] not in "AQgw"):
+            raise HTTPException(422, "Nieprawidłowe pole id_enc")
     if record.kind == "VOID":
         if not record.ref or not valid_uuid(record.ref) or record.ref.lower() == record.id.lower():
             raise HTTPException(422, "VOID wymaga identyfikatora anulowanego rekordu")
@@ -239,6 +249,9 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (*values, seq),
                     )
                     inserted_count += 1
+                # Także retry może uzupełnić brakujący szyfrogram. Pierwszy zapis wygrywa.
+                if record.id_enc is not None:
+                    ops.save_identity(db, record.id, record.id_enc)
                 accepted[record.id] = None
             db.execute("UPDATE sequence_state SET last_seq = ? WHERE singleton = 1", (seq,))
 
@@ -318,7 +331,8 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
         with database(write=True) as db:
             sequence(db)
             backup_before_reset()
-            for table in ("records", "sync_state", "decisions"):
+            # Usuń szyfrogramy razem z rekordami; zachowaj dziennik audytu OPS.
+            for table in ("ops_identity", "records", "sync_state", "decisions"):
                 db.execute("DELETE FROM " + table)
         LOG.warning("[RESET] hub cleared; backup created; sequence preserved")
         return {"ok": True}
@@ -327,6 +341,7 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
     def index():
         return FileResponse(HERE / "static" / "index.html")
 
+    api.include_router(ops.create_router(path, POINTS, RESOURCES))
     api.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     return api
 
