@@ -19,6 +19,11 @@ package eu.europa.ec.euidi.verifier.presentation.navigation
 import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
+import eu.europa.ec.euidi.verifier.aid.ui.aidEidScreen // AID:
+import eu.europa.ec.euidi.verifier.aid.ui.aidHomeScreen // AID:
+import eu.europa.ec.euidi.verifier.aid.ui.aidManualScreen // AID:
+import eu.europa.ec.euidi.verifier.aid.ui.aidRecordsScreen // AID:
+import eu.europa.ec.euidi.verifier.aid.ui.aidResultScreen // AID:
 import eu.europa.ec.euidi.verifier.presentation.ui.custom_request.customRequestScreen
 import eu.europa.ec.euidi.verifier.presentation.ui.doc_to_request.docToRequestScreen
 import eu.europa.ec.euidi.verifier.presentation.ui.home.homeScreen
@@ -34,7 +39,7 @@ internal fun VerifierNavHost() {
 
     NavHost(
         navController = navController,
-        startDestination = NavItem.Home
+        startDestination = NavItem.AidHome // AID: start na ekranie punktu
     ) {
         homeScreen(navController)
         menuScreen(navController)
@@ -44,5 +49,11 @@ internal fun VerifierNavHost() {
         showDocumentsScreen(navController)
         settingsScreen(navController)
         qrScanScreen(navController)
+        // AID: nasze ekrany
+        aidHomeScreen(navController)
+        aidResultScreen(navController)
+        aidManualScreen(navController)
+        aidRecordsScreen(navController)
+        aidEidScreen(navController)
     }
 }

@@ -71,6 +71,9 @@ kotlin {
             implementation(libs.koin.android)
             implementation(libs.core)
             implementation(libs.ktor.client.okhttp)
+            // AID: e-dowód przez NFC (PACE z CAN, DG1)
+            implementation(libs.jmrtd)
+            implementation(libs.scuba.sc.android)
         }
 
         iosMain.dependencies {

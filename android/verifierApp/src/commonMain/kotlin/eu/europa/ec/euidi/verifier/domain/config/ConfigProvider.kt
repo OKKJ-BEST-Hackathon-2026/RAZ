@@ -76,36 +76,11 @@ internal class ConfigProviderImpl(private val platformController: PlatformContro
 
     override val supportedDocuments = SupportedDocuments(
         mapOf(
+            // AID: PID tylko pola potrzebne do odcisku (KONTRAKTY §4); reszty nie pobieramy (minimalizacja danych).
             AttestationType.Pid to listOf(
                 ClaimItem("family_name"),
                 ClaimItem("given_name"),
                 ClaimItem("birth_date"),
-                ClaimItem("expiry_date"),
-                ClaimItem("issuing_country"),
-                ClaimItem("issuing_authority"),
-                ClaimItem("document_number"),
-                ClaimItem("portrait"),
-                ClaimItem("sex"),
-                ClaimItem("nationality"),
-                ClaimItem("issuing_jurisdiction"),
-                ClaimItem("resident_address"),
-                ClaimItem("resident_country"),
-                ClaimItem("resident_state"),
-                ClaimItem("resident_city"),
-                ClaimItem("resident_postal_code"),
-                ClaimItem("age_in_years"),
-                ClaimItem("age_birth_year"),
-                ClaimItem("age_over_18"),
-                ClaimItem("issuance_date"),
-                ClaimItem("email_address"),
-                ClaimItem("resident_street"),
-                ClaimItem("resident_house_number"),
-                ClaimItem("personal_administrative_number"),
-                ClaimItem("mobile_phone_number"),
-                ClaimItem("family_name_birth"),
-                ClaimItem("given_name_birth"),
-                ClaimItem("place_of_birth"),
-                ClaimItem("trust_anchor")
             ),
             AttestationType.Mdl to listOf(
                 ClaimItem("family_name"),

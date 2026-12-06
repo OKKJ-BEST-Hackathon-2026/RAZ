@@ -82,6 +82,28 @@ class AidEngineFlowTest {
     }
 
     @Test
+    fun voidOnlyOwnActiveRecordsOnce() = runTest {
+        val s = AidStore(fs, dir)
+        val e = engine(s)
+        val fp = e.fingerprint(wallet)
+        val issued = e.issue("P-A", fp, "OSUSZACZ", IdSource.EUDI)
+
+        // Rekord punktu A widziany w B (po synchronizacji) nie jest do anulowania w B.
+        s.applySync("P-B", emptyList(), listOf(issued), cursor = 1, lastSync = emptyMap())
+        assertFailsWith<IllegalStateException> { e.void("P-B", issued) }
+
+        val v = e.void("P-A", issued)
+        assertEquals(RecordKind.VOID, v.kind)
+        assertEquals(issued.id, v.ref)
+        assertEquals(issued.fp, v.fp)
+        // Drugi raz nie, VOID-u też nie.
+        assertFailsWith<IllegalStateException> { e.void("P-A", issued) }
+        assertFailsWith<IllegalStateException> { e.void("P-A", v) }
+        // VOID czeka na wysłanie i pójdzie przed resztą (KONTRAKTY §5).
+        assertEquals(v.id, AidSync.order(s.pending("P-A"), action).first().id)
+    }
+
+    @Test
     fun storedRecordHasNoPersonalData() = runTest {
         val e = engine()
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
