@@ -7,10 +7,16 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app import ACTION, HERE, create_app
+from app import HERE, create_app
+from conftest import TEST_CODES, ADMIN_TOKEN
 
-AUTH = {"Authorization": f"Bearer {ACTION['token']}"}
-RESET_AUTH = dict(AUTH, **{"X-RAZ-Confirm-Reset": "reset"})
+def auth(point):
+    return {"Authorization": f"Bearer {TEST_CODES[point]}"}
+
+
+AUTH = auth("P-A")
+ADMIN_AUTH = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+RESET_AUTH = dict(ADMIN_AUTH, **{"X-RAZ-Confirm-Reset": "reset"})
 FP = "1n4qMAH1oJXtyq6ErZRRbQ"
 OTHER_FP = "xWZ_nr7YnCSQXch4YXHIQQ"
 EMPTY = {"issued": [], "last_sync": {}, "flags": []}
@@ -30,7 +36,7 @@ def record(point="P-A", *, kind="ISSUE", ref=None, fp=FP, resource="OSUSZACZ"):
 
 
 def sync(client, point, cursor=0, records=()):
-    response = client.post("/api/v1/sync", headers=AUTH,
+    response = client.post("/api/v1/sync", headers=auth(point),
                            json={"point_id": point, "cursor": cursor, "records": list(records)})
     assert response.status_code == 200, response.text
     return response.json()
@@ -149,7 +155,8 @@ def test_reset_and_persistence(tmp_path):
     with TestClient(create_app(path, allow_reset=True)) as client:
         assert state(client)["flags"][0]["decision"] == "KOLIZJA"
         assert sync(client, "P-A", 1)["records"] == [b]
-        assert client.post("/api/v1/reset", headers=AUTH).status_code == 400
+        assert client.post("/api/v1/reset", headers=AUTH).status_code == 401
+        assert client.post("/api/v1/reset", headers=ADMIN_AUTH).status_code == 400
         assert client.post("/api/v1/reset", headers=RESET_AUTH).status_code == 200
         assert state(client) == EMPTY
         assert sync(client, "P-A")["cursor"] == 2
@@ -261,3 +268,103 @@ def test_sync_logging_does_not_expose_record_data(client, caplog):
         sync(client, "P-A", records=[a])
     assert "inserted=1" in caplog.text and "retries=1" in caplog.text
     assert a["fp"] not in caplog.text and a["id"] not in caplog.text
+
+
+def test_point_activation_and_auth_order(client):
+    data = {"point_id": "P-A", "cursor": 0, "records": []}
+    reply = client.post("/api/v1/sync", headers=AUTH, json=data)
+    assert reply.status_code == 200
+    assert set(reply.json()) == {"accepted", "records", "cursor", "last_sync"}
+    assert "P-A" in reply.json()["last_sync"]
+    assert client.post("/api/v1/sync", headers=auth("P-B"), json=dict(data, point_id="P-B")).status_code == 200
+    for headers in ({}, auth("P-B"), ADMIN_AUTH, {"Authorization": TEST_CODES["P-A"]},
+                    {"Authorization": "Basic " + TEST_CODES["P-A"]}, {"Authorization": "Bearer wrong"}):
+        response = client.post("/api/v1/sync", headers=headers, json=data)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Kod nie pasuje do punktu"}
+        assert response.headers["www-authenticate"] == "Bearer"
+    assert client.post("/api/v1/sync", headers=AUTH, json=dict(data, point_id="P-B")).status_code == 401
+    unknown = client.post("/api/v1/sync", json=dict(data, point_id="P-X"))
+    assert unknown.status_code == 422 and unknown.json()["detail"] == "Nieznany punkt"
+    assert client.post("/api/v1/sync", json=dict(data, cursor=-1)).status_code == 422
+    assert client.post("/api/v1/sync", json=dict(data, records=[record("P-B")])).status_code == 401
+    assert client.post("/api/v1/sync", headers=AUTH, json=dict(data, records=[record("P-B")])).status_code == 422
+    assert state(client)["issued"] == []
+
+
+def test_normalized_code(client):
+    headers = {"Authorization": "bearer abcd- efgh -jklm"}
+    assert client.post("/api/v1/sync", headers=headers, json={"point_id": "P-A", "cursor": 0, "records": []}).status_code == 200
+
+
+def test_legacy_is_opt_in_and_cannot_reset(client, monkeypatch):
+    legacy = {"Authorization": "Bearer test-legacy"}
+    for point in TEST_CODES:
+        data = {"point_id": point, "cursor": 0, "records": []}
+        assert client.post("/api/v1/sync", headers=legacy, json=data).status_code == 401
+        monkeypatch.setenv("RAZ_LEGACY_TOKEN", "test-legacy")
+        assert client.post("/api/v1/sync", headers=legacy, json=data).status_code == 200
+        assert client.post("/api/v1/reset", headers=legacy).status_code == 401
+        monkeypatch.delenv("RAZ_LEGACY_TOKEN")
+        assert client.post("/api/v1/sync", headers=legacy, json=data).status_code == 401
+
+
+def test_reset_requires_explicit_admin(tmp_path, monkeypatch):
+    with TestClient(create_app(tmp_path / "admin.db", allow_reset=True)) as client:
+        sync(client, "P-A", records=[record()])
+        for point in TEST_CODES:
+            assert client.post("/api/v1/reset", headers=dict(auth(point), **{"X-RAZ-Confirm-Reset": "reset"})).status_code == 401
+        monkeypatch.delenv("RAZ_ADMIN_TOKEN")
+        assert client.post("/api/v1/reset", headers=RESET_AUTH).status_code == 401
+        assert len(state(client)["issued"]) == 1
+
+
+@pytest.mark.parametrize("content", [None, "not-json", '[]', '{"P-A":"raw-code"}'])
+def test_missing_or_invalid_codes_fail_closed(tmp_path, point_auth, content, monkeypatch, caplog):
+    if content is None:
+        point_auth.unlink()
+    else:
+        point_auth.write_text(content, encoding="utf-8")
+    with TestClient(create_app(tmp_path / "fail-closed.db")) as client:
+        data = {"point_id": "P-A", "cursor": 0, "records": []}
+        assert client.post("/api/v1/sync", headers=AUTH, json=data).status_code == 401
+        monkeypatch.setenv("RAZ_LEGACY_TOKEN", "test-legacy")
+        assert client.post("/api/v1/sync", headers={"Authorization": "Bearer test-legacy"}, json=data).status_code == 200
+    assert "[AUTH]" in caplog.text
+
+
+def test_codes_are_bound_to_action_and_point(client, monkeypatch):
+    import make_codes
+    assert make_codes.code_hash("P-A", TEST_CODES["P-A"]) != make_codes.code_hash("P-B", TEST_CODES["P-A"])
+    monkeypatch.setitem(make_codes.ACTION, "action_id", "new-action")
+    assert client.post("/api/v1/sync", headers=AUTH, json={"point_id": "P-A", "cursor": 0, "records": []}).status_code == 401
+
+
+def test_generator_writes_only_hashes_and_requires_force(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    import make_codes
+    path = tmp_path / "generated.json"
+    monkeypatch.setenv("RAZ_CODES_PATH", str(path))
+    monkeypatch.setattr(sys, "argv", ["make_codes.py"])
+    make_codes.main()
+    printed = capsys.readouterr().out
+    hashes = json.loads(path.read_text())
+    assert set(hashes) == set(TEST_CODES)
+    raw_codes = []
+    for line in printed.splitlines()[:len(hashes)]:
+        point, *_, code = line.split()
+        raw = make_codes.norm(code)
+        raw_codes.append(raw)
+        assert make_codes.valid_code(raw)
+        assert hashes[point] == make_codes.code_hash(point, raw)
+        assert raw not in path.read_text() and code not in path.read_text()
+    assert len(set(raw_codes)) == len(hashes)
+    if __import__("os").name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(SystemExit) as exc:
+        make_codes.main()
+    assert exc.value.code == 1 and json.loads(path.read_text()) == hashes
+    monkeypatch.setattr(sys, "argv", ["make_codes.py", "--force"])
+    make_codes.main()
+    assert json.loads(path.read_text()) != hashes

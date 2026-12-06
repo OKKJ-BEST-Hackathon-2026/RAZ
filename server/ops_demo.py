@@ -6,10 +6,12 @@ Uruchamiaj z katalogu server/:
   python3 ops_demo.py wyslij [URL]     # punkty A i B wydają agregat tej samej osobie, z polem id_enc
                                        # (działa dopiero po integracji w app.py, patrz OPS_INTEGRACJA.md)
 Nie resetuje bazy i nie rusza danych z demo.sh.
+Wysyłka wymaga RAZ_CODE_A i RAZ_CODE_B albo RAZ_LEGACY_TOKEN.
 """
 
 import base64
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -72,21 +74,32 @@ def encrypt(public_key, family, given, birth) -> str:
         plain, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)))
 
 
+def point_code(point):
+    env = {"P-A": "RAZ_CODE_A", "P-B": "RAZ_CODE_B"}[point]
+    code = os.environ.get(env) or os.environ.get("RAZ_LEGACY_TOKEN")
+    if not code:
+        sys.exit(f"Ustaw {env} albo RAZ_LEGACY_TOKEN.")
+    return code
+
+
 def post(base, point, records):
     body = json.dumps({"point_id": point, "cursor": 0, "records": records}).encode()
     req = urllib.request.Request(f"{base}/api/v1/sync", data=body, method="POST", headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {ACTION['token']}"})
+        "Content-Type": "application/json", "Authorization": f"Bearer {point_code(point)}"})
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
-        hint = " (serwer jeszcze nie przyjmuje id_enc — brak integracji w app.py)" if e.code == 422 else ""
+        hint = " (sprawdź kod tego punktu)" if e.code == 401 else ""
         sys.exit(f"Błąd {e.code}: {detail}{hint}")
 
 
 def cmd_wyslij(base):
     base = base.rstrip("/")
+    # Sprawdź oba kody przed wysłaniem pierwszego wydania.
+    for point in ("P-A", "P-B"):
+        point_code(point)
     pub = load_key().public_key()
     family, given, birth = PERSON
     fp = fpmod.fingerprint(fpmod.b64u(ACTION["hmac_key_b64u"]), family, given, birth)

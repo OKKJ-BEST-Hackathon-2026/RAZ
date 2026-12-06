@@ -4,10 +4,17 @@
 # RAZ_DEMO_RESET=1 sh server/demo.sh http://IP:8000 — świadomy reset wskazanego
 # hubu demo (serwer musi mieć RAZ_ALLOW_RESET=1; przed resetem tworzy kopię bazy).
 # Zwykła baza raz.db nie jest używana przez domyślne demo.
+# Wymaga RAZ_CODE_A i RAZ_CODE_B lub RAZ_LEGACY_TOKEN.
+# Reset zewnętrzny wymaga odrębnego RAZ_ADMIN_TOKEN; za Caddy użyj lokalnego URL na VPS.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PYTHON=${PYTHON:-python3}
-TOKEN=$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["token"])' "$HERE/../shared/action.json")
+CODE_A=${RAZ_CODE_A:-${RAZ_LEGACY_TOKEN:-}}
+CODE_B=${RAZ_CODE_B:-${RAZ_LEGACY_TOKEN:-}}
+if [ -z "$CODE_A" ] || [ -z "$CODE_B" ]; then
+    printf '%s\n' 'Ustaw RAZ_CODE_A i RAZ_CODE_B lub RAZ_LEGACY_TOKEN.' >&2
+    exit 2
+fi
 
 if [ "$#" -gt 1 ]; then
     printf '%s\n' 'Użycie: demo.sh [URL serwera demo]' >&2
@@ -24,9 +31,13 @@ if [ "$#" -eq 1 ]; then
         http://*|https://*) ;;
         *) printf '%s\n' 'Nieprawidłowy URL serwera.' >&2; exit 2 ;;
     esac
+    if [ -z "${RAZ_ADMIN_TOKEN:-}" ]; then
+        printf '%s\n' 'Reset wymaga RAZ_ADMIN_TOKEN.' >&2
+        exit 2
+    fi
     printf '\n--- Świadomy reset wskazanej bazy DEMO (z kopią) ---\n'
     curl --fail --silent --show-error --max-time 30 -X POST "$BASE/api/v1/reset" \
-        -H "Authorization: Bearer $TOKEN" -H 'X-RAZ-Confirm-Reset: reset' \
+        -H "Authorization: Bearer $RAZ_ADMIN_TOKEN" -H 'X-RAZ-Confirm-Reset: reset' \
         -H 'Content-Type: application/json' --data '{}'
     printf '\n'
 else
@@ -42,10 +53,27 @@ else
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    # Lokalny serwer ma własne skróty z podanych kodów; plik wdrożeniowy pozostaje nietknięty.
+    (
+        cd "$HERE"
+        RAZ_CODES_PATH="$TMP/point_codes.json" "$PYTHON" - <<'PYCODE'
+import os
+import make_codes
+
+hashes = {}
+for point, var in (("P-A", "RAZ_CODE_A"), ("P-B", "RAZ_CODE_B")):
+    code = os.environ.get(var)
+    if code:
+        if not make_codes.valid_code(make_codes.norm(code)):
+            raise SystemExit(f"Nieprawidłowy format {var}")
+        hashes[point] = make_codes.code_hash(point, code)
+make_codes.write_hashes(make_codes.codes_path(), hashes)
+PYCODE
+    )
     # Port 0 wybiera wolny port w systemie. Uvicorn raportuje faktyczny port.
     (
         cd "$HERE"
-        RAZ_DB_PATH="$TMP/demo.db" RAZ_ALLOW_RESET=0 \
+        RAZ_DB_PATH="$TMP/demo.db" RAZ_CODES_PATH="$TMP/point_codes.json" RAZ_ALLOW_RESET=0 \
             exec "$PYTHON" -m uvicorn app:app --host 127.0.0.1 --port 0 --log-level info
     ) > "$TMP/server.log" 2>&1 &
     PID=$!
@@ -71,18 +99,18 @@ else
 fi
 
 post() {
-    curl --fail --silent --show-error --max-time 30 -X POST "$BASE/api/v1/$1" \
-        -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    curl --fail --silent --show-error --max-time 30 -X POST "$BASE/api/v1/sync" \
+        -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
         --data "$2"
     printf '\n'
 }
 
 printf '\n--- A: wydanie offline, synchronizacja ---\n'
-post sync '{"point_id":"P-A","cursor":0,"records":[{"id":"00000000-0000-4000-8000-000000000001","point_id":"P-A","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ","resource":"OSUSZACZ","source":"EUDI","device_ts":"2026-12-06T09:14:03Z"}]}'
+post "$CODE_A" '{"point_id":"P-A","cursor":0,"records":[{"id":"00000000-0000-4000-8000-000000000001","point_id":"P-A","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ","resource":"OSUSZACZ","source":"EUDI","device_ts":"2026-12-06T09:14:03Z"}]}'
 printf '\n--- B: niezależne wydanie tej samej osobie, synchronizacja ---\n'
-post sync '{"point_id":"P-B","cursor":0,"records":[{"id":"00000000-0000-4000-8000-000000000002","point_id":"P-B","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ","resource":"OSUSZACZ","source":"MANUAL","device_ts":"2026-12-06T09:15:00Z"}]}'
+post "$CODE_B" '{"point_id":"P-B","cursor":0,"records":[{"id":"00000000-0000-4000-8000-000000000002","point_id":"P-B","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ","resource":"OSUSZACZ","source":"MANUAL","device_ts":"2026-12-06T09:15:00Z"}]}'
 printf '\n--- A: pobranie wydania z B ---\n'
-post sync '{"point_id":"P-A","cursor":1,"records":[]}'
+post "$CODE_A" '{"point_id":"P-A","cursor":1,"records":[]}'
 printf '\n--- Stan panelu (oczekiwana jedna flaga) ---\n'
 STATE=$(curl --fail --silent --show-error --max-time 30 "$BASE/api/v1/state")
 printf '%s\n' "$STATE" | "$PYTHON" -m json.tool

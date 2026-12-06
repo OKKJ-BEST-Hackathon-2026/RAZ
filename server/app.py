@@ -1,8 +1,8 @@
 """Hub synchronizacji RAZ (demo). Kontrakt: docs/KONTRAKTY.md §3, §5–7.
 
-Uruchomienie z server/: uvicorn app:app --host 0.0.0.0 --port 8000
+Uruchomienie za proxy HTTPS: uvicorn app:app --host 127.0.0.1 --port 8000
 RAZ_DB_PATH pozwala wskazać inny plik SQLite (domyślnie server/raz.db).
-Token chroni synchronizację i reset demo; panel działa w zaufanej sieci demo.
+Kody punktów chronią sync; RAZ_ADMIN_TOKEN chroni reset. Panel chroni proxy.
 Synchronizacja odsyła pełną historię innych punktów (scalanie po UUID).
 Reset domyślnie wyłączony: RAZ_ALLOW_RESET=1 + X-RAZ-Confirm-Reset: reset.
 Przed resetem tworzona jest kopia SQLite obok bazy.
@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 import ops
+import make_codes
 
 HERE = Path(__file__).resolve().parent
 with (HERE.parent / "shared" / "action.json").open(encoding="utf-8") as file:
@@ -99,10 +100,48 @@ class DecisionRequest(Payload):
     status: Literal["WYJASNIONE", "KOLIZJA", "NADUZYCIE"]
 
 
-def require_token(authorization: str | None) -> None:
-    expected = f"Bearer {ACTION['token']}"
-    if not secrets.compare_digest((authorization or "").encode(), expected.encode()):
-        raise HTTPException(401, "Nieprawidłowy token", headers={"WWW-Authenticate": "Bearer"})
+def load_codes() -> dict[str, str]:
+    path = make_codes.codes_path()
+    try:
+        codes = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(codes, dict) or any(
+            not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+            for value in codes.values()
+        ):
+            raise ValueError("Nieprawidłowy format skrótów")
+        return codes
+    except (OSError, ValueError):
+        LOG.warning("[AUTH] Brak lub nieprawidłowy plik kodów punktów; kody wyłączone (tylko opcjonalny legacy).")
+        return {}
+
+
+def bearer(authorization: str | None) -> str | None:
+    if authorization is None:
+        return None
+    scheme, sep, value = authorization.partition(" ")
+    return value.strip() if sep and scheme.lower() == "bearer" and value.strip() else None
+
+
+def require_point(authorization: str | None, point_id: str, codes: dict[str, str]) -> None:
+    code = bearer(authorization)
+    if code is not None:
+        legacy = os.environ.get("RAZ_LEGACY_TOKEN")
+        if legacy and secrets.compare_digest(code.encode(), legacy.encode()):
+            return
+        normalized = make_codes.norm(code)
+        expected = codes.get(point_id)
+        if expected and make_codes.valid_code(normalized) and secrets.compare_digest(
+            make_codes.code_hash(point_id, normalized), expected
+        ):
+            return
+    raise HTTPException(401, "Kod nie pasuje do punktu", headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_admin(authorization: str | None) -> None:
+    token = bearer(authorization)
+    expected = os.environ.get("RAZ_ADMIN_TOKEN")
+    if not expected or token is None or not secrets.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(401, "Nieprawidłowy token administratora", headers={"WWW-Authenticate": "Bearer"})
 
 
 def validate_key(fp: str, resource: str) -> None:
@@ -159,6 +198,7 @@ def read_last_sync(db: sqlite3.Connection) -> dict:
 def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = None) -> FastAPI:
     """Oddzielna baza dla testów; domyślna baza jest trwała między restartami."""
     path = Path(db_path or os.environ.get("RAZ_DB_PATH", HERE / "raz.db")).resolve()
+    codes = load_codes()
     reset_enabled = os.environ.get("RAZ_ALLOW_RESET") == "1" if allow_reset is None else allow_reset
 
     def sequence(db: sqlite3.Connection) -> int:
@@ -213,9 +253,9 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
 
     @api.post("/api/v1/sync")
     def sync(payload: SyncRequest, authorization: str | None = Header(default=None)):
-        require_token(authorization)
         if payload.point_id not in POINTS:
             raise HTTPException(422, "Nieznany punkt")
+        require_point(authorization, payload.point_id, codes)
         # Najpierw walidacja całej paczki; nie zapisujemy części błędnego żądania.
         try:
             for record in payload.records:
@@ -323,7 +363,7 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
     def reset(authorization: str | None = Header(default=None),
               x_raz_confirm_reset: str | None = Header(default=None)):
         # Tylko demo: usuwa dane hubu; profile telefonu trzeba wyczyścić osobno.
-        require_token(authorization)
+        require_admin(authorization)
         if not reset_enabled:
             raise HTTPException(403, "Reset jest wyłączony (RAZ_ALLOW_RESET=1 tylko w trybie demo)")
         if x_raz_confirm_reset != "reset":
