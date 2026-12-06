@@ -368,3 +368,15 @@ def test_generator_writes_only_hashes_and_requires_force(tmp_path, monkeypatch, 
     monkeypatch.setattr(sys, "argv", ["make_codes.py", "--force"])
     make_codes.main()
     assert json.loads(path.read_text()) != hashes
+
+
+def test_config_for_panel_has_no_secrets(client):
+    r = client.get("/api/v1/config")
+    assert r.status_code == 200
+    body = r.json()
+    text = r.text
+    for secret in ("hmac_key_b64u", "token", "ops_public_key_b64u"):
+        assert secret not in body and secret not in text
+    assert [p["id"] for p in body["points"]] == ["P-A", "P-B"]
+    osuszacz = next(r for r in body["resources"] if r["code"] == "OSUSZACZ")
+    assert osuszacz["limit"] == 1 and osuszacz["expensive"] is False

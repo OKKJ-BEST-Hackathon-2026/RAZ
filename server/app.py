@@ -315,6 +315,18 @@ def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = 
                  len(records), payload.cursor, seq, total)
         return result
 
+    @api.get("/api/v1/config")
+    def config():
+        # Jawna część konfiguracji akcji dla panelu: bez klucza HMAC, tokenu i klucza OPS.
+        return {
+            "action_id": ACTION["action_id"],
+            "action_name": ACTION.get("action_name", ACTION["action_id"]),
+            "points": [{k: p[k] for k in ("id", "name", "org", "stock") if k in p}
+                       for p in ACTION["points"]],
+            "resources": [{k: r[k] for k in ("code", "name", "limit", "expensive", "max_age_h") if k in r}
+                          for r in ACTION["resources"]],
+        }
+
     @api.get("/api/v1/state")
     def state():
         with database() as db:
