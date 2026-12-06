@@ -40,7 +40,9 @@ import eu.europa.ec.euidi.verifier.aid.AidConfig
 import eu.europa.ec.euidi.verifier.aid.AidPacket
 import eu.europa.ec.euidi.verifier.aid.AidPacketException
 import eu.europa.ec.euidi.verifier.aid.AidPacketService
+import eu.europa.ec.euidi.verifier.aid.AidSmsInbox
 import eu.europa.ec.euidi.verifier.aid.AidStore
+import eu.europa.ec.euidi.verifier.aid.SmsImport
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -51,7 +53,33 @@ import org.koin.compose.koinInject
 @Composable
 internal fun AidPacketSection(onChanged: () -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
+    val auto = rememberSmsAutoReceive()
+    var lastSms by remember { mutableStateOf<SmsImport?>(null) }
+    // SMS z paczką RAZ1 wczytany w tle (AidSmsReceiver): odśwież ekran startowy i pokaż wynik.
+    LaunchedEffect(Unit) {
+        AidSmsInbox.events.collect {
+            lastSms = it
+            if (it.newRecords > 0) onChanged()
+        }
+    }
     AidBigButton("Bez internetu: SMS / LoRa", onClick = { open = true }, primary = false)
+    if (auto.supported) {
+        if (auto.enabled) {
+            Text("Automatyczny odbiór SMS RAZ1: włączony ✓", color = AidColors.Green, fontWeight = FontWeight.SemiBold)
+        } else {
+            OutlinedButton(onClick = { auto.enable() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Włącz automatyczny odbiór SMS")
+            }
+        }
+    }
+    lastSms?.let {
+        val color = when {
+            it.newRecords > 0 -> AidColors.Green
+            it.rejected > 0 -> AidColors.Red
+            else -> MaterialTheme.colorScheme.onBackground
+        }
+        Text(it.message(), color = color, fontWeight = FontWeight.SemiBold)
+    }
     if (open) {
         Dialog(
             onDismissRequest = { open = false },
@@ -81,6 +109,9 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // tekst, czy błąd
 
+    LaunchedEffect(Unit) {
+        AidSmsInbox.events.collect { message = it.message() to (it.newRecords == 0 && it.rejected > 0) }
+    }
     LaunchedEffect(Unit) {
         val a = AidConfig.action()
         action = a
@@ -206,7 +237,8 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit) {
             ) { Text("Wczytaj") }
         }
         Text(
-            "Paczka dopisuje rekordy (CZERWONY działa od razu), ale nie odświeża „dane z punktu…”: " +
+            "Z włączonym automatycznym odbiorem SMS z paczką wczytuje się sam, bez wklejania. " +
+                "Paczka dopisuje rekordy (CZERWONY działa od razu), ale nie odświeża „dane z punktu…”: " +
                 "dla drogich zasobów ŻÓŁTY zostaje do synchronizacji z serwerem.",
             style = MaterialTheme.typography.bodySmall,
         )

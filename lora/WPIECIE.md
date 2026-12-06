@@ -19,6 +19,12 @@ Bez importów (ten sam pakiet `aid.ui`). Przy konflikcie: zostawić linie A i t�
 | `commonTest/.../AidPacketTest.kt` | te same bajty co Python (wektory), odrzucanie podróbek, dzielenie na SMS |
 | `commonTest/.../AidPacketVectors.kt` | **generowany** przez `python3 lora/make_vectors.py` |
 | `androidHostTest/.../AidPacketServiceTest.kt` | A wydaje → paczka → B wczytuje → CZERWONY, bez serwera |
+| `aid/AidSmsInbox.kt` | automatyczny odbiór: SMS z paczką → wszystkie profile poza nadawcą, zdarzenie dla UI |
+| `androidMain/.../aid/AidSmsReceiver.kt` | odbiornik systemowy SMS (`RECEIVE_SMS`); bierze tylko treści z `RAZ1.` |
+| `aid/ui/SmsAutoReceive.kt` + `.android.kt` + `.ios.kt` | przycisk „Włącz automatyczny odbiór SMS” (pytanie o uprawnienie) |
+| `androidHostTest/.../AidSmsInboxTest.kt` | SMS z A → B CZERWONY; zwykły SMS ignorowany; podróbka odrzucona |
+
+Manifest `verifierApp/src/androidMain/AndroidManifest.xml` (był pusty): uprawnienie `RECEIVE_SMS` i odbiornik, oznaczone `AID:`.
 
 Nie zmieniamy: `AidStore`, `AidSync`, `AidModels`, `AidPlatform`, `NavItem`, `NavHost`, `action.json`, serwera.
 Odbiór używa istniejącego `AidStore.applySync` (pusty `accepted`, ten sam kursor, bez `last_sync`).
@@ -37,8 +43,15 @@ python3 -m unittest lora/test_compact.py -v
 ```
 Po zmianie formatu w `compact.py`: `python3 lora/make_vectors.py` (odświeża wektory dla Kotlina).
 
+## Automatyczny odbiór SMS
+Pod przyciskiem „Bez internetu…” jest „Włącz automatyczny odbiór SMS” (Android pyta raz; w oknie pisze
+„wysyłać i wyświetlać SMS-y”, bo tak nazywa grupę uprawnień, prosimy tylko o odbiór). Potem każdy SMS z `RAZ1.`
+wczytuje się sam: przechodzi te same kontrole (znacznik akcji, podpis MAC), trafia do każdego profilu na
+telefonie oprócz nadawcy, pokazuje się dymek „SMS RAZ1: dopisano 1 rekord z OPS”. Zwykłe SMS-y są pomijane,
+nic nie jest logowane. We wdrożeniu przez Sklep Play: SMS User Consent API zamiast `RECEIVE_SMS`.
+
 ## Demo na jednym telefonie
 1. Profil A → wydanie osuszacza.
 2. „Bez internetu: SMS / LoRa” → SMS → „Przygotuj paczki” → **SMS** → wyślij na własny numer.
-3. Przychodzi SMS → skopiuj → profil B → „Bez internetu…” → **Wklej** → **Wczytaj**.
+3. Przychodzi SMS → z automatycznym odbiorem wczytuje się sam (dymek); bez niego: skopiuj → profil B → **Wklej** → **Wczytaj**.
 4. Ta sama osoba w B → CZERWONY „Wydano w punkcie A (OPS)”, bez internetu.
