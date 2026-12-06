@@ -19,7 +19,8 @@ internal data class Action(
     @SerialName("action_id") val actionId: String,
     @SerialName("action_name") val actionName: String = "",
     @SerialName("hmac_key_b64u") val hmacKeyB64u: String,
-    val token: String,
+    // Nieużywany od kodów punktów (docs/HTTPS_KODY_PUNKTOW.md §2); opcjonalny, żeby plik bez „token” się wczytał.
+    val token: String = "",
     val points: List<Point>,
     val resources: List<Resource>,
     @SerialName("ops_public_key_b64u") val opsPublicKeyB64u: String? = null,

@@ -36,6 +36,7 @@ import eu.europa.ec.euidi.verifier.aid.Action
 import eu.europa.ec.euidi.verifier.aid.AidConfig
 import eu.europa.ec.euidi.verifier.aid.AidStore
 import eu.europa.ec.euidi.verifier.aid.AidSync
+import eu.europa.ec.euidi.verifier.aid.Point
 import eu.europa.ec.euidi.verifier.aid.SyncResult
 import eu.europa.ec.euidi.verifier.aid.PersonHolder
 import eu.europa.ec.euidi.verifier.aid.newUuid
@@ -59,7 +60,10 @@ internal fun NavGraphBuilder.aidHomeScreen(navController: NavController) {
 
 private data class HomeState(
     val action: Action,
-    val selected: String,
+    /** Punkty aktywowane kodem na tym telefonie (tylko one są w przełączniku profili). */
+    val active: List<Point>,
+    /** null = żaden punkt nie jest aktywny. */
+    val selected: String?,
     val lastSync: Map<String, String>,
     val pending: Int,
 )
@@ -76,27 +80,46 @@ internal fun AidHomeScreen(navController: NavController) {
     var syncMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // tekst, czy błąd
     val bluetoothOn = rememberBluetoothCheck()
     var scanError by remember { mutableStateOf<String?>(null) }
+    var codeRejected by remember { mutableStateOf(false) } // 401 przy synchronizacji → przycisk „Wpisz kod”
+    var redirectedToSetup by remember { mutableStateOf(false) } // tylko raz, bez pętli przy „wstecz”
 
     suspend fun refresh(select: String? = null) {
         val a = AidConfig.action()
         if (select != null) {
             store.setSelectedPoint(select)
             syncMessage = null
+            codeRejected = false
         }
         val settings = store.settings()
-        if (serverUrl == null) serverUrl = settings.serverUrl.orEmpty()
-        val sel = settings.selectedPoint?.takeIf { a.point(it) != null } ?: a.points.first().id
-        state = HomeState(a, sel, store.syncState(sel).lastSync, store.pending(sel).size)
+        if (serverUrl == null) serverUrl = settings.serverUrl?.takeIf { it.isNotBlank() } ?: AidSync.DEFAULT_SERVER_URL
+        val active = a.points.filter { it.id in settings.pointCodes }
+        if (active.isEmpty()) {
+            state = HomeState(a, active, null, emptyMap(), 0)
+            if (!redirectedToSetup) {
+                redirectedToSetup = true
+                navController.navigate(NavItem.AidSetup)
+            }
+            return
+        }
+        val sel = settings.selectedPoint?.takeIf { id -> active.any { it.id == id } } ?: active.first().id
+        // Pozostałe ekrany czytają wybrany profil z ustawień: zapisujemy, żeby nie wróciły do points.first().
+        if (settings.selectedPoint != sel) store.setSelectedPoint(sel)
+        state = HomeState(a, active, sel, store.syncState(sel).lastSync, store.pending(sel).size)
     }
 
     fun runSync(pointId: String) {
         scope.launch {
             syncing = true
             syncMessage = null
+            codeRejected = false
             store.setServerUrl(serverUrl.orEmpty())
             syncMessage = when (val r = sync.sync(pointId)) {
                 is SyncResult.Ok -> "Zsynchronizowano: wysłano ${r.sent}, odebrano ${r.received}" to false
                 is SyncResult.Failed -> r.message to true
+                SyncResult.Unauthorized -> {
+                    codeRejected = true
+                    "${SyncResult.Unauthorized.MESSAGE}. Wpisz kod ponownie." to true
+                }
             }
             refresh()
             syncing = false
@@ -112,29 +135,47 @@ internal fun AidHomeScreen(navController: NavController) {
 
     ContentScreen(toolBarConfig = ToolbarConfig(title = "Punkt wydawania")) { padding ->
         val s = state ?: return@ContentScreen
-        val point = s.action.point(s.selected)!!
+        val selected = s.selected
+        if (selected == null) {
+            // Żaden punkt nie jest aktywny: najpierw kod punktu.
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(s.action.actionName, style = MaterialTheme.typography.bodyMedium)
+                AidSectionTitle("Ten telefon nie ma aktywnego punktu")
+                Text("Wpisz kod z karty punktu.", style = MaterialTheme.typography.bodyLarge)
+                AidBigButton("Aktywuj punkt", onClick = { navController.navigate(NavItem.AidSetup) })
+            }
+            return@ContentScreen
+        }
+        val point = s.action.point(selected)!!
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(s.action.actionName, style = MaterialTheme.typography.bodyMedium)
 
-            // Przełącznik profilu: drugi punkt symulowany na tym samym telefonie (osobne dane).
+            // Przełącznik profilu: tylko punkty aktywowane kodem; drugi punkt symulowany na tym
+            // samym telefonie (osobne dane).
             AidSectionTitle("Punkt: ${point.name} (${point.org})")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.action.points.forEachIndexed { i, p ->
-                    val label = "${'A' + i} · ${p.org}"
+                s.active.forEach { p ->
+                    val label = "${'A' + s.action.points.indexOf(p)} · ${p.org}"
                     val onClick = { scope.launch { refresh(select = p.id) }; Unit }
-                    if (p.id == s.selected) {
+                    if (p.id == selected) {
                         Button(onClick = onClick, modifier = Modifier.weight(1f)) { Text(label) }
                     } else {
                         OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f)) { Text(label) }
                     }
                 }
+                if (s.active.size < s.action.points.size) {
+                    OutlinedButton(onClick = { navController.navigate(NavItem.AidSetup) }) { Text("+ Punkt") }
+                }
             }
 
             // Świeżość danych innych punktów (podstawa koloru ŻÓŁTEGO).
-            s.action.points.filter { it.id != s.selected }.forEach { other ->
+            s.action.points.filter { it.id != selected }.forEach { other ->
                 Text(
                     "Dane z punktu ${other.name}: ${AidTime.ago(s.lastSync[other.id])}",
                     style = MaterialTheme.typography.bodyLarge,
@@ -169,14 +210,14 @@ internal fun AidHomeScreen(navController: NavController) {
             OutlinedTextField(
                 value = serverUrl.orEmpty(),
                 onValueChange = { serverUrl = it },
-                label = { Text("Adres serwera, np. 192.168.43.10:8000") },
+                label = { Text("Adres serwera (laptop: http://IP:8000)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
             AidBigButton(
                 if (syncing) "Synchronizuję…" else "Synchronizuj ${point.org}",
-                onClick = { runSync(s.selected) },
+                onClick = { runSync(selected) },
                 enabled = !syncing,
                 primary = false,
             )
@@ -186,6 +227,9 @@ internal fun AidHomeScreen(navController: NavController) {
                     color = if (isError) AidColors.Red else AidColors.Green,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+            if (codeRejected) {
+                AidBigButton("Wpisz kod punktu", onClick = { navController.navigate(NavItem.AidSetup) }, primary = false)
             }
             Spacer(Modifier.height(8.dp))
             AidBigButton("Zapisane rekordy", onClick = { navController.navigate(NavItem.AidRecords) }, primary = false)

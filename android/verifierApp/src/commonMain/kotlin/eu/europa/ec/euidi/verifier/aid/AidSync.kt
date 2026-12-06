@@ -35,14 +35,37 @@ internal data class SyncResponse(
 internal sealed interface SyncResult {
     data class Ok(val sent: Int, val received: Int) : SyncResult
     data class Failed(val message: String) : SyncResult
+
+    /** 401: kod nie pasuje do punktu. Przy zwykłej synchronizacji kod zostaje zapisany. */
+    data object Unauthorized : SyncResult {
+        const val MESSAGE = "Kod nie pasuje do punktu"
+    }
+}
+
+/** Wynik aktywacji punktu kodem (docs/HTTPS_KODY_PUNKTOW.md §2). */
+internal sealed interface ActivationResult {
+    /** Serwer potwierdził kod; [received] nowych rekordów innych punktów. */
+    data class Active(val received: Int) : ActivationResult
+
+    /** Serwer odrzucił kod (401); kod usunięty z telefonu. */
+    data object WrongCode : ActivationResult
+
+    /** Kod ma zły format; nic nie zapisano. */
+    data object Invalid : ActivationResult
+
+    /** Brak sieci / błąd serwera: kod zapisany, sprawdzimy przy pierwszej synchronizacji. */
+    data class Saved(val message: String) : ActivationResult
 }
 
 /** Błąd z czytelnym komunikatem po polsku. */
-internal class SyncException(message: String) : Exception(message)
+internal open class SyncException(message: String) : Exception(message)
 
-/** Wysyła żądanie i zwraca odpowiedź serwera (albo rzuca [SyncException]). */
+/** Serwer odpowiedział 401 (zły kod albo kod innego punktu). */
+internal class SyncUnauthorizedException : SyncException(SyncResult.Unauthorized.MESSAGE)
+
+/** Wysyła żądanie z kodem punktu i zwraca odpowiedź serwera (albo rzuca [SyncException]). */
 internal fun interface SyncTransport {
-    suspend fun send(serverUrl: String, token: String, request: SyncRequest): SyncResponse
+    suspend fun send(serverUrl: String, code: String, request: SyncRequest): SyncResponse
 }
 
 internal class AidSync(
@@ -50,10 +73,32 @@ internal class AidSync(
     private val transport: SyncTransport = KtorSyncTransport(),
     private val action: suspend () -> Action = { AidConfig.action() },
 ) {
+    /**
+     * Aktywacja = zwykła synchronizacja z kodem (bez nowego endpointu). Zły kod → usunięty;
+     * brak sieci → kod zostaje (offline-first: punkt może wydawać od razu).
+     */
+    suspend fun activate(pointId: String, rawCode: String, serverUrl: String? = null): ActivationResult {
+        val code = normalizeCode(rawCode)
+        if (!isValidCode(code)) return ActivationResult.Invalid
+        if (!serverUrl.isNullOrBlank()) store.setServerUrl(serverUrl)
+        store.setPointCode(pointId, code)
+        store.setSelectedPoint(pointId)
+        return when (val r = sync(pointId)) {
+            is SyncResult.Ok -> ActivationResult.Active(r.received)
+            SyncResult.Unauthorized -> {
+                store.removePointCode(pointId)
+                ActivationResult.WrongCode
+            }
+            is SyncResult.Failed -> ActivationResult.Saved(r.message)
+        }
+    }
+
     suspend fun sync(pointId: String): SyncResult = try {
         val a = action()
-        val url = store.settings().serverUrl?.takeIf { it.isNotBlank() }
-            ?: throw SyncException("Wpisz adres serwera")
+        val settings = store.settings()
+        val url = settings.serverUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER_URL
+        val code = settings.pointCodes[pointId]?.takeIf { it.isNotBlank() }
+            ?: throw SyncException("Brak kodu punktu. Aktywuj punkt.")
         // Zawsze wysyłamy WSZYSTKIE własne wpisy (nie tylko niepotwierdzone): po resecie bazy
         // albo zmianie serwera nowy serwer też je dostanie. Serwer przyjmuje identyczne powtórki
         // bez dubli (INSERT po id, kontrola treści), więc to bezpieczne.
@@ -61,17 +106,35 @@ internal class AidSync(
         val own = order(store.records(pointId).filter { it.pointId == pointId }, a)
         val known = store.records(pointId).mapTo(HashSet()) { it.id }
         val request = SyncRequest(pointId, store.syncState(pointId).cursor, own)
-        val response = transport.send(normalizeUrl(url), a.token, request)
+        val response = transport.send(normalizeUrl(url), code, request)
         store.applySync(pointId, response.accepted, response.records, response.cursor, response.lastSync)
         SyncResult.Ok(
             sent = response.accepted.count { it in pendingIds },          // nowe (wcześniej niewysłane)
             received = response.records.count { it.id !in known },        // nowe od innych punktów
         )
+    } catch (e: SyncUnauthorizedException) {
+        SyncResult.Unauthorized
     } catch (e: SyncException) {
         SyncResult.Failed(e.message ?: "Błąd synchronizacji")
     }
 
     companion object {
+        /** Domyślny serwer (VPS za Caddy, HTTPS). */
+        const val DEFAULT_SERVER_URL = "https://57-131-159-119.sslip.io"
+
+        /** Alfabet kodów: bez 0/O i 1/I. */
+        const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        /** „ldk4-7qmx 9pra” → „LDK47QMX9PRA” (tak samo jak serwer). */
+        fun normalizeCode(raw: String): String =
+            raw.filterNot { it.isWhitespace() || it == '-' }.uppercase()
+
+        fun isValidCode(normalized: String): Boolean =
+            normalized.length == 12 && normalized.all { it in CODE_ALPHABET }
+
+        /** „LDK47QMX9PRA” → „LDK4-7QMX-9PRA”. */
+        fun formatCode(normalized: String): String = normalized.chunked(4).joinToString("-")
+
         /** KONTRAKTY §5: najpierw VOID, potem zasoby drogie, potem reszta (stabilnie). */
         fun order(records: List<AidRecord>, action: Action): List<AidRecord> =
             records.sortedBy {
@@ -82,10 +145,10 @@ internal class AidSync(
                 }
             }
 
-        /** „192.168.43.10:8000/” → „http://192.168.43.10:8000”. */
+        /** „raz.example/” → „https://raz.example”. Laptop w hotspocie: wpisz jawnie „http://IP:8000”. */
         fun normalizeUrl(raw: String): String {
             val s = raw.trim().trimEnd('/')
-            return if (s.startsWith("http://") || s.startsWith("https://")) s else "http://$s"
+            return if (s.startsWith("http://") || s.startsWith("https://")) s else "https://$s"
         }
     }
 }
@@ -101,10 +164,10 @@ internal class KtorSyncTransport(
     },
 ) : SyncTransport {
 
-    override suspend fun send(serverUrl: String, token: String, request: SyncRequest): SyncResponse {
+    override suspend fun send(serverUrl: String, code: String, request: SyncRequest): SyncResponse {
         val response = try {
             client.post("$serverUrl/api/v1/sync") {
-                header(HttpHeaders.Authorization, "Bearer $token")
+                header(HttpHeaders.Authorization, "Bearer $code")
                 contentType(ContentType.Application.Json)
                 setBody(AidJson.encodeToString(request))
             }
@@ -116,7 +179,7 @@ internal class KtorSyncTransport(
         return when (response.status.value) {
             200 -> runCatching { AidJson.decodeFromString<SyncResponse>(body) }
                 .getOrElse { throw SyncException("Niezrozumiała odpowiedź serwera") }
-            401 -> throw SyncException("Serwer odrzucił token")
+            401 -> throw SyncUnauthorizedException() // tylko status, treść nie ma znaczenia
             else -> throw SyncException("Serwer: ${detail(body) ?: "błąd ${response.status.value}"}")
         }
     }

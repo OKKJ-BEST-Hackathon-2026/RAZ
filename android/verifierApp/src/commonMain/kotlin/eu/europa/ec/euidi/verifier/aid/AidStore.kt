@@ -1,7 +1,7 @@
 // A3: lokalne dane punktu (docs/KONTRAKTY.md §3, §5). Osobne pliki na profil:
 //   records-<punkt>.jsonl  rekordy (własne + otrzymane z synchronizacji), tylko dopisywane
 //   state-<punkt>.json     cursor, last_sync, id rekordów potwierdzonych przez serwer
-//   settings.json          wybrany profil, adres serwera
+//   settings.json          wybrany profil, adres serwera, kody punktów
 // Zapisujemy wyłącznie rekordy z odciskiem, nigdy danych osobowych.
 package eu.europa.ec.euidi.verifier.aid
 
@@ -28,6 +28,8 @@ internal data class SyncState(
 internal data class AidSettings(
     @SerialName("selected_point") val selectedPoint: String? = null,
     @SerialName("server_url") val serverUrl: String? = null,
+    /** point_id → kod punktu (znormalizowany, 12 znaków). Prywatny katalog aplikacji, nie Keystore. */
+    @SerialName("point_codes") val pointCodes: Map<String, String> = emptyMap(),
 )
 
 internal class AidStore(
@@ -51,6 +53,16 @@ internal class AidStore(
 
     suspend fun setServerUrl(url: String) = mutex.withLock {
         saveSettings(loadSettings().copy(serverUrl = url.trim()))
+    }
+
+    suspend fun setPointCode(pointId: String, code: String) = mutex.withLock {
+        val s = loadSettings()
+        saveSettings(s.copy(pointCodes = s.pointCodes + (pointId to code)))
+    }
+
+    suspend fun removePointCode(pointId: String) = mutex.withLock {
+        val s = loadSettings()
+        saveSettings(s.copy(pointCodes = s.pointCodes - pointId))
     }
 
     // --- rekordy ---

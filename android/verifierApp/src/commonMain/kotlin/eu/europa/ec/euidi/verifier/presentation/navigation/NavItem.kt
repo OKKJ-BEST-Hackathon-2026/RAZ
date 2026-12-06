@@ -60,4 +60,7 @@ internal sealed interface NavItem {
 
     @Serializable
     data object AidEid : NavItem
+
+    @Serializable
+    data object AidSetup : NavItem // AID: wybór punktu i kod punktu
 }

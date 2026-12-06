@@ -9,9 +9,13 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+
+private const val CODE_A = "LDK47QMX9PRA"
+private const val CODE_B = "CRT2STRN8XYZ"
 
 /** Minimalna kopia logiki serwera B do testów. */
 private class FakeServer : SyncTransport {
@@ -20,10 +24,14 @@ private class FakeServer : SyncTransport {
     val requests = mutableListOf<SyncRequest>()
     var clock = 0
     var fail: SyncException? = null
+    /** Kody punktów jak w server/point_codes.json (tu jawnie): kod pasuje tylko do swojego punktu. */
+    val codes = mapOf("P-A" to CODE_A, "P-B" to CODE_B)
+    val urls = mutableListOf<String>()
 
-    override suspend fun send(serverUrl: String, token: String, request: SyncRequest): SyncResponse {
+    override suspend fun send(serverUrl: String, code: String, request: SyncRequest): SyncResponse {
         fail?.let { throw it }
-        assertEquals("demo-token", token)
+        urls += serverUrl
+        if (codes[request.pointId] != AidSync.normalizeCode(code)) throw SyncUnauthorizedException()
         requests += request
         for (r in request.records) {
             if (rows.none { it.second.id == r.id }) rows += (rows.size + 1L) to r
@@ -50,6 +58,12 @@ class AidSyncTest {
     fun cleanUp() = fs.deleteRecursively(dir)
 
     private fun store() = AidStore(fs, dir)
+
+    /** Telefon z aktywowanymi oboma profilami (demo: dwa punkty na jednym telefonie). */
+    private suspend fun activeStore() = store().apply {
+        setPointCode("P-A", CODE_A)
+        setPointCode("P-B", CODE_B)
+    }
     private fun engine(s: AidStore) =
         AidEngine(s, action = { action }, now = { Instant.parse("2026-12-06T12:00:00Z") })
     private fun sync(s: AidStore) = AidSync(s, server, action = { action })
@@ -59,7 +73,7 @@ class AidSyncTest {
 
     @Test
     fun fullDemoPathBTurnsRedAfterSync() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("192.168.43.10:8000")
         val e = engine(s)
 
@@ -81,7 +95,7 @@ class AidSyncTest {
 
     @Test
     fun repeatedSyncDoesNotDuplicate() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
@@ -94,7 +108,7 @@ class AidSyncTest {
 
     @Test
     fun serverLostDataGetsOwnRecordsBack() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
@@ -109,7 +123,7 @@ class AidSyncTest {
 
     @Test
     fun newServerGetsAllOwnRecords() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://laptop-b:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
@@ -123,7 +137,7 @@ class AidSyncTest {
 
     @Test
     fun idEncStoredAtIssueIsSentAndVoidHasNone() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         val enc = "A".repeat(342)
@@ -137,7 +151,7 @@ class AidSyncTest {
 
     @Test
     fun receivedCountsOnlyNewRecords() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
@@ -149,7 +163,7 @@ class AidSyncTest {
 
     @Test
     fun cursorSentAndReceivedOnlyOnce() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
@@ -162,7 +176,7 @@ class AidSyncTest {
 
     @Test
     fun lastSyncMakesExpensiveGreen() = runTest {
-        val s = store()
+        val s = activeStore()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         val fp = e.fingerprint(wallet)
@@ -193,8 +207,10 @@ class AidSyncTest {
         val s = store()
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
-        assertEquals(SyncResult.Failed("Wpisz adres serwera"), sync(s).sync("P-A"))
+        assertEquals(SyncResult.Failed("Brak kodu punktu. Aktywuj punkt."), sync(s).sync("P-A"))
+        assertTrue(server.urls.isEmpty())
 
+        s.setPointCode("P-A", CODE_A)
         s.setServerUrl("http://x:8000")
         server.fail = SyncException("Brak połączenia z serwerem. Sprawdź sieć i adres.")
         assertIs<SyncResult.Failed>(sync(s).sync("P-A"))
@@ -202,8 +218,78 @@ class AidSyncTest {
     }
 
     @Test
+    fun defaultServerIsHttpsVps() = runTest {
+        val s = activeStore()
+        sync(s).sync("P-A")
+        assertEquals(listOf(AidSync.DEFAULT_SERVER_URL), server.urls)
+        assertTrue(AidSync.DEFAULT_SERVER_URL.startsWith("https://"))
+    }
+
+    @Test
+    fun wrongCodeOnSyncIsReportedAndCodeKept() = runTest {
+        val s = store()
+        s.setPointCode("P-A", CODE_B) // kod Caritas wpisany przy OPS
+        val e = engine(s)
+        e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
+        assertEquals(SyncResult.Unauthorized, sync(s).sync("P-A"))
+        assertEquals(CODE_B, store().settings().pointCodes["P-A"]) // zwykły sync nie kasuje kodu
+        assertEquals(1, store().pending("P-A").size)
+        assertTrue(server.rows.isEmpty())
+    }
+
+    @Test
+    fun activateGoodCodeNormalizesSavesAndSyncs() = runTest {
+        val s = store()
+        val e = engine(s)
+        e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
+        val r = sync(s).activate("P-A", " ldk4-7qmx 9pra ", "http://x:8000")
+        assertEquals(ActivationResult.Active(received = 0), r)
+        val settings = store().settings()
+        assertEquals(CODE_A, settings.pointCodes["P-A"])
+        assertEquals("P-A", settings.selectedPoint)
+        assertEquals("http://x:8000", settings.serverUrl)
+        // Aktywacja to zwykły sync: od razu wysłała zaległy rekord.
+        assertEquals(1, server.rows.size)
+    }
+
+    @Test
+    fun activateWithOtherPointsCodeIsRejectedAndRemoved() = runTest {
+        val s = store()
+        assertEquals(ActivationResult.WrongCode, sync(s).activate("P-B", CODE_A))
+        assertNull(store().settings().pointCodes["P-B"])
+    }
+
+    @Test
+    fun activateOfflineKeepsCode() = runTest {
+        val s = store()
+        server.fail = SyncException("Brak połączenia z serwerem. Sprawdź sieć i adres.")
+        assertIs<ActivationResult.Saved>(sync(s).activate("P-A", CODE_A))
+        assertEquals(CODE_A, store().settings().pointCodes["P-A"])
+        // Gdy sieć wróci, zwykła synchronizacja używa zapisanego kodu.
+        server.fail = null
+        assertIs<SyncResult.Ok>(sync(s).sync("P-A"))
+    }
+
+    @Test
+    fun activateInvalidFormatSavesNothing() = runTest {
+        val s = store()
+        assertEquals(ActivationResult.Invalid, sync(s).activate("P-A", "ABC-123"))
+        assertEquals(ActivationResult.Invalid, sync(s).activate("P-A", "LDK4-7QMX-9PR0")) // 0 nie ma w alfabecie
+        assertTrue(store().settings().pointCodes.isEmpty())
+        assertTrue(server.urls.isEmpty())
+    }
+
+    @Test
+    fun codeNormalizationAndFormat() {
+        assertEquals("LDK47QMX9PRA", AidSync.normalizeCode(" ldk4-7qmx\t9pra "))
+        assertTrue(AidSync.isValidCode("LDK47QMX9PRA"))
+        assertEquals("LDK4-7QMX-9PRA", AidSync.formatCode("LDK47QMX9PRA"))
+    }
+
+    @Test
     fun urlNormalization() {
-        assertEquals("http://192.168.43.10:8000", AidSync.normalizeUrl(" 192.168.43.10:8000/ "))
+        assertEquals("https://57-131-159-119.sslip.io", AidSync.normalizeUrl(" 57-131-159-119.sslip.io/ "))
+        assertEquals("http://192.168.43.10:8000", AidSync.normalizeUrl("http://192.168.43.10:8000/"))
         assertEquals("https://raz.example", AidSync.normalizeUrl("https://raz.example/"))
     }
 

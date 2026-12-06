@@ -24,6 +24,7 @@ import eu.europa.ec.euidi.verifier.aid.ui.aidHomeScreen // AID:
 import eu.europa.ec.euidi.verifier.aid.ui.aidManualScreen // AID:
 import eu.europa.ec.euidi.verifier.aid.ui.aidRecordsScreen // AID:
 import eu.europa.ec.euidi.verifier.aid.ui.aidResultScreen // AID:
+import eu.europa.ec.euidi.verifier.aid.ui.aidSetupScreen // AID:
 import eu.europa.ec.euidi.verifier.presentation.ui.custom_request.customRequestScreen
 import eu.europa.ec.euidi.verifier.presentation.ui.doc_to_request.docToRequestScreen
 import eu.europa.ec.euidi.verifier.presentation.ui.home.homeScreen
@@ -55,5 +56,6 @@ internal fun VerifierNavHost() {
         aidManualScreen(navController)
         aidRecordsScreen(navController)
         aidEidScreen(navController)
+        aidSetupScreen(navController)
     }
 }
