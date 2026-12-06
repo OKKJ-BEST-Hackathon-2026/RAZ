@@ -8,104 +8,159 @@
 <link rel="icon" href="data:,">
 <style>
   :root {
-    --bg: #f4f5f7; --card: #fff; --ink: #111827; --muted: #4b5563; --line: #d1d5db;
-    --green: #15803d; --green-bg: #dcfce7; --yellow: #a16207; --yellow-bg: #fef3c7;
-    --red: #b91c1c; --red-bg: #fee2e2; --blue: #1d4ed8; --blue-bg: #dbeafe;
+    --bg: #eef1f5; --card: #ffffff; --ink: #0f172a; --muted: #475569; --faint: #94a3b8; --line: #e2e8f0;
+    --navy: #0b1f3a;
+    --green: #15803d; --green-bg: #dcfce7;
+    --amber: #b45309; --amber-bg: #fef3c7;
+    --red: #b91c1c; --red-bg: #fee2e2;
+    --blue: #1d4ed8; --blue-bg: #dbeafe;
+    --grey-bg: #f1f5f9;
   }
   * { box-sizing: border-box; }
   html { font-size: 20px; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-           padding: .8rem 1.5rem; background: var(--ink); color: #fff; flex-wrap: wrap; }
-  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: .02em; }
-  header .sub { font-size: .9rem; opacity: .8; }
-  #conn { font-weight: 700; padding: .35rem .8rem; border-radius: 999px; font-size: .95rem; }
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.3; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+           padding: .8rem 1.5rem; background: var(--navy); color: #fff; }
+  .brand b { font-size: 1.9rem; letter-spacing: .08em; margin-right: .6rem; }
+  .brand span { font-size: 1.2rem; font-weight: 600; }
+  .brand small { display: block; font-size: .85rem; opacity: .75; }
+  .status { display: flex; align-items: center; gap: .7rem; }
+  #conn { font-weight: 800; padding: .35rem .9rem; border-radius: 999px; font-size: .9rem; letter-spacing: .03em; }
+  #conn::before { content: "●  "; }
   #conn.live { background: var(--green-bg); color: var(--green); }
-  #conn.mock { background: var(--yellow-bg); color: var(--yellow); }
+  #conn.mock { background: var(--amber-bg); color: var(--amber); }
   #conn.down { background: var(--red-bg); color: var(--red); }
-  main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; padding: 1.2rem 1.5rem; }
-  section { background: var(--card); border-radius: 14px; padding: 1rem 1.2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  section.wide { grid-column: 1 / -1; }
-  h2 { margin: 0 0 .7rem; font-size: 1.25rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 1.2rem; }
-  th, td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); text-align: left; }
-  th { font-size: .9rem; text-transform: uppercase; color: var(--muted); }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  td.num { font-size: 1.6rem; font-weight: 800; }
-  tr.total td { border-bottom: none; border-top: 2px solid var(--ink); }
-  .badge { display: inline-block; white-space: nowrap; font-weight: 700; padding: .2rem .6rem; border-radius: 8px; font-size: 1rem; }
-  .ok { background: var(--green-bg); color: var(--green); }
-  .warn { background: var(--yellow-bg); color: var(--yellow); }
-  .bad { background: var(--red-bg); color: var(--red); }
-  .info { background: var(--blue-bg); color: var(--blue); }
-  .empty { color: var(--muted); font-size: 1.1rem; padding: .6rem 0; }
-  .flag { border: 3px solid var(--red); border-radius: 12px; padding: .8rem 1rem; margin-bottom: .9rem; }
-  .flag.done { border-color: var(--line); }
-  .flag-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 1.3rem; font-weight: 800; }
-  .fp { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 1.15rem;
-        background: #f3f4f6; padding: .1rem .4rem; border-radius: 6px; word-break: break-all; }
-  .flag ul { margin: .5rem 0 .7rem; padding-left: 1.2rem; font-size: 1.2rem; }
-  .actions { display: flex; gap: .6rem; flex-wrap: wrap; }
-  .actions button { font: inherit; font-size: 1.05rem; font-weight: 800; padding: .55rem 1rem;
-                    border-radius: 10px; border: 2px solid var(--ink); background: #fff; cursor: pointer; }
-  .actions button:hover { background: #f3f4f6; }
+  #updated { font-size: .85rem; opacity: .75; font-variant-numeric: tabular-nums; }
+
+  main { display: grid; grid-template-columns: 3fr 2fr; gap: 1.1rem; padding: 1.1rem 1.5rem 1.5rem; }
+  section { background: var(--card); border-radius: 16px; padding: 1rem 1.2rem; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .wide { grid-column: 1 / -1; }
+  h2 { margin: 0 0 .8rem; font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  h2 .count { color: var(--ink); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.1rem; }
+  .kpi { background: var(--card); border-radius: 16px; padding: .9rem 1.2rem; border-left: 8px solid var(--faint);
+         box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .kpi .v { font-size: 3rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: .95rem; color: var(--muted); font-weight: 600; }
+  .kpi.ink { border-color: var(--navy); }
+  .kpi.ok { border-color: var(--green); }
+  .kpi.warn { border-color: var(--amber); }
+  .kpi.bad { border-color: var(--red); }
+  .kpi.bad .v { color: var(--red); }
+
+  .stock { display: grid; gap: 1rem; }
+  .point-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.15rem; font-weight: 700; margin-bottom: .35rem; }
+  .point-head small { font-weight: 600; color: var(--muted); font-size: .85rem; }
+  .res-row { display: grid; grid-template-columns: 7.5rem 1fr 9.5rem; align-items: center; gap: .8rem; margin: .35rem 0; }
+  .res-name { font-size: 1.05rem; color: var(--muted); font-weight: 600; }
+  .bar { height: 1.1rem; background: var(--grey-bg); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--navy); border-radius: 999px; transition: width .6s ease; }
+  .bar i.low { background: var(--amber); }
+  .bar i.out { background: var(--red); }
+  .res-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .res-num b { font-size: 1.5rem; }
+  .res-num span { color: var(--muted); font-size: .9rem; }
+
+  .fresh-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem;
+               padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  .fresh-row:last-child { border-bottom: none; }
+  .fresh-row .p { font-size: 1.15rem; font-weight: 700; }
+  .fresh-row .p small { display: block; font-size: .85rem; color: var(--muted); font-weight: 500; }
+  .pill { display: inline-block; white-space: nowrap; font-weight: 800; padding: .3rem .8rem; border-radius: 999px; font-size: 1.05rem; }
+  .pill.ok { background: var(--green-bg); color: var(--green); }
+  .pill.warn { background: var(--amber-bg); color: var(--amber); }
+  .pill.bad { background: var(--red-bg); color: var(--red); }
+  .pill.info { background: var(--blue-bg); color: var(--blue); }
+  .legend { margin-top: .6rem; font-size: .8rem; color: var(--muted); }
+
+  .flag { display: grid; grid-template-columns: 1fr auto; gap: .6rem 1.2rem; align-items: center;
+          border: 2px solid var(--line); border-left: 10px solid var(--red); border-radius: 14px; padding: .9rem 1.1rem; margin-bottom: .9rem; }
+  .flag.done { border-left-color: var(--faint); opacity: .8; }
+  .flag.new { animation: pulse 1.2s ease 3; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 10px rgba(185,28,28,.25); } }
+  .flag-title { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 1.35rem; font-weight: 800; }
+  .fp { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 1rem; font-weight: 600;
+        color: var(--muted); background: var(--grey-bg); padding: .15rem .5rem; border-radius: 6px; }
+  .visits { display: flex; align-items: stretch; gap: .6rem; flex-wrap: wrap; margin-top: .55rem; }
+  .visit { background: var(--grey-bg); border-radius: 10px; padding: .45rem .8rem; min-width: 12rem; }
+  .visit .t { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .visit .w { font-size: 1rem; font-weight: 600; }
+  .visit .s { font-size: .85rem; color: var(--muted); }
+  .arrow { align-self: center; font-size: 1.4rem; color: var(--faint); }
+  .actions { display: flex; flex-direction: column; gap: .45rem; }
+  .actions button { font: inherit; font-size: .95rem; font-weight: 800; letter-spacing: .03em; padding: .5rem 1rem; min-width: 11rem;
+                    border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  .actions button:hover { border-color: var(--ink); }
   .actions button:disabled { opacity: .5; cursor: wait; }
   .actions button.sel-WYJASNIONE { background: var(--green); border-color: var(--green); color: #fff; }
   .actions button.sel-KOLIZJA { background: var(--blue); border-color: var(--blue); color: #fff; }
   .actions button.sel-NADUZYCIE { background: var(--red); border-color: var(--red); color: #fff; }
-  .note { color: var(--muted); font-size: .85rem; margin-top: .6rem; }
-  #err { color: var(--red); font-weight: 700; margin-left: .5rem; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .empty { color: var(--green); font-size: 1.2rem; font-weight: 700; padding: .8rem 0; }
+  .note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
+  #err { color: var(--red); font-weight: 700; }
+
+  @media (max-width: 1000px) {
+    main { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .flag { grid-template-columns: 1fr; }
+    .actions { flex-direction: row; flex-wrap: wrap; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <h1>Panel koordynatora OPS</h1>
-    <div class="sub" id="action">Powódź 2026, gmina X (demo)</div>
+  <div class="brand">
+    <div><b>RAZ</b><span>Panel koordynatora OPS</span></div>
+    <small>Powódź 2026, gmina X (demo) · wspólna ewidencja OPS + Caritas</small>
   </div>
-  <div>
-    <span id="conn" class="mock">ŁĄCZENIE…</span>
-    <span class="sub" id="updated"></span>
-  </div>
+  <div class="status"><span id="conn" class="mock">ŁĄCZENIE…</span><span id="updated"></span></div>
 </header>
 
 <main>
+  <div class="kpis wide" id="kpis"></div>
+
+  <section class="wide">
+    <h2>Do przeglądu: możliwy podwójny odbiór <span class="count" id="flagcount"></span></h2>
+    <div id="flags"></div>
+    <div class="note">Pseudonim to odcisk HMAC z kluczem akcji, nie dane osoby. System niczego nie blokuje ani nie karze, decyzję podejmuje pracownik OPS.
+      <span id="err"></span></div>
+  </section>
+
   <section>
-    <h2>Wydano (zasób × organizacja)</h2>
-    <div id="issued"></div>
+    <h2>Magazyn punktów: zostało / na start</h2>
+    <div class="stock" id="stock"></div>
+    <div class="note">Stan początkowy magazynu to konfiguracja demo w panelu (serwer go nie przechowuje).</div>
   </section>
 
   <section>
     <h2>Świeżość danych z punktów</h2>
     <div id="fresh"></div>
+    <div class="legend">Zielony: synchronizacja do 15 min · żółty: do 6 h · czerwony: starsza lub nigdy.
+      Agregat wydajemy tylko przy świeżych danych (do 6 h).</div>
   </section>
 
-  <section class="wide">
-    <h2>Do przeglądu: możliwy podwójny odbiór <span id="flagcount"></span></h2>
-    <div id="flags"></div>
-    <div class="note">
-      Odcisk to pseudonim osoby (HMAC z kluczem akcji), nie jej dane. System niczego nie blokuje ani nie karze:
-      decyzję podejmuje pracownik OPS. <span id="err"></span>
-    </div>
-  </section>
 </main>
 
 <script>
 "use strict";
-// Etykiety z shared/action.json (panel nie ma do niego dostępu przez serwer); brak etykiety → surowy kod.
+// Etykiety z shared/action.json (serwer ich nie udostępnia panelowi); brak etykiety → surowy kod.
 const POINTS = { "P-A": { name: "OPS Lądek", org: "OPS" }, "P-B": { name: "Caritas Stronie", org: "CARITAS" } };
 const RESOURCES = { OSUSZACZ: "Osuszacz", AGREGAT: "Agregat" };
 const ORGS = { OPS: "OPS", CARITAS: "Caritas" };
+// Stan początkowy magazynu na punkt: konfiguracja demo (nie ma go w action.json ani na serwerze).
+const STOCK = { "P-A": { OSUSZACZ: 20, AGREGAT: 6 }, "P-B": { OSUSZACZ: 12, AGREGAT: 2 } };
 const DECISIONS = [
-  ["WYJASNIONE", "WYJAŚNIONE"],
-  ["KOLIZJA", "KOLIZJA"],
-  ["NADUZYCIE", "NADUŻYCIE"],
+  ["WYJASNIONE", "WYJAŚNIONE", "Uzasadnione (np. zasada programu)"],
+  ["KOLIZJA", "KOLIZJA", "Dwie różne osoby o tych samych danych"],
+  ["NADUZYCIE", "NADUŻYCIE", "Świadomy podwójny odbiór"],
 ];
-const KIND = { ISSUE: "wydanie", RESERVE: "rezerwacja" };
-const SOURCE_STALE_H = 6; // jak max_age_h agregatu
+const KIND = { ISSUE: "wydał", RESERVE: "zarezerwował" };
+const SOURCE = { EUDI: "Portfel UE ✓", EID_NFC: "e-dowód ✓", MANUAL: "wpis ręczny ⚠" };
+const FRESH_OK_S = 15 * 60;
+const FRESH_WARN_S = 6 * 3600; // jak max_age_h agregatu
 
 const STATE_URL = "/api/v1/state";
 const DECISION_URL = "/api/v1/decision";
@@ -113,16 +168,17 @@ const MOCK_URLS = ["/static/mock_state.json", "mock_state.json"];
 const REFRESH_MS = 3000;
 const forceMock = new URLSearchParams(location.search).has("mock");
 
-let mode = null;        // "live" | "mock"
+let mode = null;            // "live" | "mock"
 let lastData = null;
 let busy = false;
-const mockDecisions = {}; // tryb testowy: decyzje tylko w pamięci przeglądarki
+let seenFlags = null;       // klucze flag z poprzedniego odświeżenia (podświetlenie nowych)
+const mockDecisions = {};   // tryb testowy: decyzje tylko w pamięci przeglądarki
 
-// --- pomocnicze -------------------------------------------------------------
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === "class") node.className = v;
+    else if (k === "style") node.style.cssText = v;
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v);
   }
@@ -135,13 +191,15 @@ function el(tag, attrs, ...children) {
 const resName = (code) => RESOURCES[code] || code;
 const orgName = (code) => ORGS[code] || code;
 const pointName = (id) => (POINTS[id] ? POINTS[id].name : id);
+const flagKey = (f) => f.fp + "|" + f.resource;
+const sum = (xs) => xs.reduce((a, x) => a + x, 0);
 
 function hhmm(iso) {
   const d = new Date(iso);
-  if (isNaN(d)) return iso;
-  return d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  return isNaN(d) ? iso : d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 }
-function ago(iso) {
+function freshness(iso) {
+  if (!iso) return { text: "nigdy", cls: "bad" };
   const d = new Date(iso);
   if (isNaN(d)) return { text: iso, cls: "warn" };
   const s = Math.max(0, (Date.now() - d) / 1000);
@@ -150,86 +208,110 @@ function ago(iso) {
   else if (s < 3600) text = Math.floor(s / 60) + " min temu";
   else if (s < 86400) text = Math.floor(s / 3600) + " h temu";
   else text = Math.floor(s / 86400) + " dni temu";
-  const cls = s < 15 * 60 ? "ok" : s < SOURCE_STALE_H * 3600 ? "warn" : "bad";
-  return { text, cls };
+  return { text, cls: s < FRESH_OK_S ? "ok" : s < FRESH_WARN_S ? "warn" : "bad" };
 }
 
-// --- rysowanie --------------------------------------------------------------
-function renderIssued(issued) {
-  const box = document.getElementById("issued");
-  box.replaceChildren();
-  if (!issued || issued.length === 0) {
-    box.append(el("div", { class: "empty" }, "Jeszcze nic nie wydano (albo punkty się nie zsynchronizowały)."));
-    return;
-  }
-  const orgs = [...new Set([...Object.keys(ORGS), ...issued.map((i) => i.org)])];
-  const res = [...new Set([...Object.keys(RESOURCES), ...issued.map((i) => i.resource)])];
-  const count = (r, o) => issued.filter((i) => i.resource === r && i.org === o).reduce((a, i) => a + i.count, 0);
+// Serwer liczy wydania na organizację; w tej akcji organizacja ma jeden punkt.
+function issuedAt(issued, pointId, res) {
+  const org = POINTS[pointId] && POINTS[pointId].org;
+  return sum(issued.filter((i) => i.org === org && i.resource === res).map((i) => i.count));
+}
 
-  const head = el("tr", {}, el("th", {}, "Zasób"), orgs.map((o) => el("th", { class: "num" }, orgName(o))), el("th", { class: "num" }, "Razem"));
-  const rows = res.map((r) =>
-    el("tr", {}, el("td", {}, resName(r)),
-      orgs.map((o) => el("td", { class: "num" }, count(r, o))),
-      el("td", { class: "num" }, orgs.reduce((a, o) => a + count(r, o), 0))));
-  const total = el("tr", { class: "total" }, el("td", {}, "Razem"),
-    orgs.map((o) => el("td", { class: "num" }, res.reduce((a, r) => a + count(r, o), 0))),
-    el("td", { class: "num" }, issued.reduce((a, i) => a + i.count, 0)));
-  box.append(el("table", {}, el("thead", {}, head), el("tbody", {}, rows, total)));
+function renderKpis(data) {
+  const issued = data.issued || [];
+  const flags = data.flags || [];
+  const total = sum(issued.map((i) => i.count));
+  const open = flags.filter((f) => !f.decision).length;
+  const ids = Object.keys(POINTS);
+  const fresh = ids.filter((id) => freshness((data.last_sync || {})[id]).cls === "ok").length;
+  const tile = (cls, v, l) => el("div", { class: "kpi " + cls }, el("div", { class: "v" }, v), el("div", { class: "l" }, l));
+  document.getElementById("kpis").replaceChildren(
+    tile("ink", total, "wydań zasobów deficytowych"),
+    tile("ink", ids.length, "punkty, 2 organizacje, jedna ewidencja"),
+    tile(fresh === ids.length ? "ok" : fresh ? "warn" : "bad", `${fresh}/${ids.length}`, "punkty z aktualnymi danymi"),
+    tile(open ? "bad" : "ok", open, open === 1 ? "duplikat do decyzji" : "duplikaty do decyzji"),
+  );
+}
+
+function renderStock(issued) {
+  const box = document.getElementById("stock");
+  box.replaceChildren();
+  for (const id of Object.keys(POINTS)) {
+    const rows = Object.keys(RESOURCES).map((res) => {
+      const start = (STOCK[id] && STOCK[id][res]) || 0;
+      const out = issuedAt(issued, id, res);
+      const left = Math.max(0, start - out);
+      const pct = start ? Math.round((left / start) * 100) : 0;
+      const cls = left === 0 ? "out" : pct <= 25 ? "low" : "";
+      return el("div", { class: "res-row" },
+        el("div", { class: "res-name" }, resName(res)),
+        el("div", { class: "bar", title: `zostało ${left} z ${start}` }, el("i", { class: cls, style: `width:${pct}%` })),
+        el("div", { class: "res-num" }, el("b", {}, left), el("span", {}, ` / ${start} · wyd. ${out}`)));
+    });
+    box.append(el("div", {},
+      el("div", { class: "point-head" }, pointName(id), el("small", {}, orgName(POINTS[id].org))),
+      rows));
+  }
 }
 
 function renderFresh(lastSync) {
   const box = document.getElementById("fresh");
   box.replaceChildren();
   const ids = [...new Set([...Object.keys(POINTS), ...Object.keys(lastSync || {})])];
-  const rows = ids.map((id) => {
+  for (const id of ids) {
     const ts = lastSync && lastSync[id];
-    const a = ts ? ago(ts) : { text: "nigdy", cls: "bad" };
-    return el("tr", {},
-      el("td", {}, pointName(id)),
-      el("td", {}, POINTS[id] ? orgName(POINTS[id].org) : "—"),
-      el("td", {}, ts ? hhmm(ts) : "—"),
-      el("td", {}, el("span", { class: "badge " + a.cls }, a.text)));
-  });
-  box.append(el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Punkt"), el("th", {}, "Org."), el("th", {}, "Ostatnia synchr."), el("th", {}, "Świeżość"))),
-    el("tbody", {}, rows)));
+    const f = freshness(ts);
+    box.append(el("div", { class: "fresh-row" },
+      el("div", { class: "p" }, pointName(id), el("small", {}, ts ? "synchr. " + hhmm(ts) : "jeszcze nie synchronizował")),
+      el("span", { class: "pill " + f.cls }, f.text)));
+  }
 }
 
 function renderFlags(flags) {
   const box = document.getElementById("flags");
   box.replaceChildren();
-  const open = (flags || []).filter((f) => !f.decision).length;
-  document.getElementById("flagcount").textContent = flags && flags.length ? `(${open} otwartych / ${flags.length})` : "";
-  if (!flags || flags.length === 0) {
-    box.append(el("div", { class: "empty" }, "Brak oznaczonych duplikatów."));
+  flags = flags || [];
+  const open = flags.filter((f) => !f.decision).length;
+  document.getElementById("flagcount").textContent = flags.length ? `· ${open} otwarte z ${flags.length}` : "";
+  const prev = seenFlags;
+  seenFlags = new Set(flags.map(flagKey));
+  const isNew = (f) => prev !== null && !prev.has(flagKey(f));
+
+  if (flags.length === 0) {
+    box.append(el("div", { class: "empty" }, "✓ Brak oznaczonych duplikatów."));
     return;
   }
-  // Nierozstrzygnięte na górze.
   const sorted = [...flags].sort((a, b) => (a.decision ? 1 : 0) - (b.decision ? 1 : 0));
   for (const f of sorted) {
-    const decided = DECISIONS.find(([v]) => v === f.decision);
-    const status = decided
-      ? el("span", { class: "badge " + (f.decision === "NADUZYCIE" ? "bad" : f.decision === "KOLIZJA" ? "info" : "ok") }, decided[1])
-      : el("span", { class: "badge bad" }, "DO DECYZJI");
-    const items = f.records.map((r) =>
-      el("li", {}, `${pointName(r.point_id)} (${orgName(r.org)}): ${KIND[r.kind] || r.kind} o ${hhmm(r.device_ts)}`));
-    const buttons = DECISIONS.map(([value, label]) =>
-      el("button", {
-        class: f.decision === value ? "sel-" + value : "",
-        title: value === "WYJASNIONE" ? "Uzasadnione (np. decyzja programu)" : value === "KOLIZJA" ? "Dwie różne osoby o tych samych danych" : "Świadomy podwójny odbiór",
-        onclick: (e) => decide(f, value, e.currentTarget),
-      }, label));
-    box.append(el("div", { class: "flag" + (f.decision ? " done" : "") },
-      el("div", { class: "flag-head" }, resName(f.resource), " ×" + f.records.length, status,
-        el("span", { class: "fp", title: "pseudonim osoby (odcisk HMAC)" }, f.fp)),
-      el("ul", {}, items),
+    const d = DECISIONS.find(([v]) => v === f.decision);
+    const status = d
+      ? el("span", { class: "pill " + (f.decision === "NADUZYCIE" ? "bad" : f.decision === "KOLIZJA" ? "info" : "ok") }, d[1])
+      : el("span", { class: "pill bad" }, "DO DECYZJI");
+    const visits = [];
+    f.records.forEach((r, i) => {
+      if (i) visits.push(el("div", { class: "arrow" }, "→"));
+      visits.push(el("div", { class: "visit" },
+        el("div", { class: "t" }, hhmm(r.device_ts)),
+        el("div", { class: "w" }, `${pointName(r.point_id)} ${KIND[r.kind] || r.kind}`),
+        r.source ? el("div", { class: "s" }, SOURCE[r.source] || r.source) : null));
+    });
+    const buttons = DECISIONS.map(([value, label, hint]) =>
+      el("button", { class: f.decision === value ? "sel-" + value : "", title: hint,
+                     onclick: (e) => decide(f, value, e.currentTarget) }, label));
+    box.append(el("div", { class: "flag" + (f.decision ? " done" : "") + (isNew(f) ? " new" : "") },
+      el("div", {},
+        el("div", { class: "flag-title" },
+          `${resName(f.resource)}: ${f.records.length}× ta sama osoba`, status,
+          el("span", { class: "fp", title: "pseudonim osoby: " + f.fp }, "pseudonim " + f.fp.slice(0, 8) + "…")),
+        el("div", { class: "visits" }, visits)),
       el("div", { class: "actions" }, buttons)));
   }
 }
 
 function render(data) {
   lastData = data;
-  renderIssued(data.issued);
+  renderKpis(data);
+  renderStock(data.issued || []);
   renderFresh(data.last_sync);
   renderFlags(data.flags);
 }
@@ -241,16 +323,26 @@ function setConn(m, text) {
   document.getElementById("updated").textContent = "odśw. " + new Date().toLocaleTimeString("pl-PL");
 }
 
-// --- dane -------------------------------------------------------------------
 async function getJson(url) {
   const r = await fetch(url, { cache: "no-store" });
   if (!r.ok) throw new Error(url + " → " + r.status);
   return r.json();
 }
 
+// Dane testowe mają stałe daty; przesuwamy je tak, by najnowsza synchronizacja była 2 min temu.
+function rebaseMock(data) {
+  const times = Object.values(data.last_sync || {}).map((t) => new Date(t).getTime()).filter((t) => !isNaN(t));
+  if (!times.length) return data;
+  const shift = Date.now() - 2 * 60 * 1000 - Math.max(...times);
+  const move = (iso) => new Date(new Date(iso).getTime() + shift).toISOString();
+  for (const k of Object.keys(data.last_sync)) data.last_sync[k] = move(data.last_sync[k]);
+  for (const f of data.flags || []) for (const r of f.records) r.device_ts = move(r.device_ts);
+  return data;
+}
+
 async function loadMock() {
   for (const url of MOCK_URLS) {
-    try { return await getJson(url); } catch (_) { /* następny */ }
+    try { return rebaseMock(await getJson(url)); } catch (_) { /* następny */ }
   }
   return null;
 }
@@ -261,7 +353,7 @@ async function refresh() {
     try {
       const data = await getJson(STATE_URL);
       mode = "live";
-      setConn("live", "NA ŻYWO · SERWER");
+      setConn("live", "NA ŻYWO");
       render(data);
       return;
     } catch (_) { /* zapas niżej */ }
@@ -270,8 +362,7 @@ async function refresh() {
   mode = "mock";
   if (mock) {
     for (const f of mock.flags || []) {
-      const k = f.fp + "|" + f.resource;
-      if (k in mockDecisions) f.decision = mockDecisions[k];
+      if (flagKey(f) in mockDecisions) f.decision = mockDecisions[flagKey(f)];
     }
     setConn("mock", forceMock ? "DANE TESTOWE" : "DANE TESTOWE · SERWER NIE ODPOWIADA");
     render(mock);
@@ -285,9 +376,8 @@ async function decide(flag, status, button) {
   const err = document.getElementById("err");
   err.textContent = "";
   if (mode !== "live") {
-    // Tryb testowy: decyzja tylko lokalnie, żeby dało się przećwiczyć ekran.
     flag.decision = status;
-    mockDecisions[flag.fp + "|" + flag.resource] = status;
+    mockDecisions[flagKey(flag)] = status;
     render(lastData);
     err.textContent = "Tryb testowy: decyzja nie została wysłana na serwer.";
     return;
