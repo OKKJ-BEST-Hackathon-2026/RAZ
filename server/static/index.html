@@ -54,8 +54,9 @@
   .stock { display: grid; gap: 1rem; }
   .point-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.15rem; font-weight: 700; margin-bottom: .35rem; }
   .point-head small { font-weight: 600; color: var(--muted); font-size: .85rem; }
-  .res-row { display: grid; grid-template-columns: 7.5rem 1fr 9.5rem; align-items: center; gap: .8rem; margin: .35rem 0; }
+  .res-row { display: grid; grid-template-columns: 10rem 1fr 9.5rem; align-items: center; gap: .8rem; margin: .35rem 0; }
   .res-name { font-size: 1.05rem; color: var(--muted); font-weight: 600; }
+  .res-name small { display: block; font-size: .78rem; font-weight: 500; }
   .bar { height: 1.1rem; background: var(--grey-bg); border-radius: 999px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--navy); border-radius: 999px; transition: width .6s ease; }
   .bar i.low { background: var(--amber); }
@@ -135,7 +136,7 @@
 <header>
   <div class="brand">
     <div><b>RAZ</b><span>Panel koordynatora OPS</span></div>
-    <small>Powódź 2026, gmina X (demo) · wspólna ewidencja OPS + Caritas</small>
+    <small id="actionInfo">Powódź 2026, gmina X (demo) · wspólna ewidencja OPS + Caritas</small>
   </div>
   <div class="status"><a href="/static/akcja.html" style="color:#fff;font-weight:700;text-decoration:none;border:2px solid rgba(255,255,255,.4);padding:.3rem .8rem;border-radius:999px;font-size:.9rem">+ Nowa akcja</a><span id="conn" class="mock">ŁĄCZENIE…</span><span id="updated"></span></div>
 </header>
@@ -153,14 +154,13 @@
   <section>
     <h2>Magazyn punktów: zostało / na start</h2>
     <div class="stock" id="stock"></div>
-    <div class="note">Stan początkowy magazynu to konfiguracja demo w panelu (serwer go nie przechowuje).</div>
+    <div class="note" id="stockNote"></div>
   </section>
 
   <section>
     <h2>Świeżość danych z punktów</h2>
     <div id="fresh"></div>
-    <div class="legend">Zielony: synchronizacja do 15 min · żółty: do 6 h · czerwony: starsza lub nigdy.
-      Agregat wydajemy tylko przy świeżych danych (do 6 h).</div>
+    <div class="legend" id="freshLegend"></div>
   </section>
 
   <section class="wide" id="auditBox" hidden>
@@ -193,12 +193,15 @@
 
 <script>
 "use strict";
-// Etykiety z shared/action.json (serwer ich nie udostępnia panelowi); brak etykiety → surowy kod.
-const POINTS = { "P-A": { name: "OPS Lądek", org: "OPS" }, "P-B": { name: "Caritas Stronie", org: "CARITAS" } };
-const RESOURCES = { OSUSZACZ: "Osuszacz", AGREGAT: "Agregat" };
-const ORGS = { OPS: "OPS", CARITAS: "Caritas" };
-// Stan początkowy magazynu na punkt: konfiguracja demo (nie ma go w action.json ani na serwerze).
-const STOCK = { "P-A": { OSUSZACZ: 20, AGREGAT: 6 }, "P-B": { OSUSZACZ: 12, AGREGAT: 2 } };
+// Konfiguracja akcji (punkty, zasoby, limity, tanie/drogie, magazyn) z serwera: GET /api/v1/config
+// (jawna część shared/action.json). Poniżej tylko zapas na tryb testowy i stary serwer bez /config.
+let ACTION_NAME = "Powódź 2026, gmina X (demo)";
+let POINTS = { "P-A": { name: "OPS Lądek", org: "OPS" }, "P-B": { name: "Caritas Stronie", org: "CARITAS" } };
+let RESOURCES = { OSUSZACZ: { name: "Osuszacz", limit: 1, expensive: false },
+                  AGREGAT: { name: "Agregat", limit: 1, expensive: true, max_age_h: 6 } };
+let STOCK = {};             // point_id → {zasób: stan na start}; tylko z konfiguracji (pole "stock")
+let configLoaded = false;
+const ORGS = { CARITAS: "Caritas" }; // ładniejsze nazwy organizacji; brak → kod z konfiguracji
 const DECISIONS = [
   ["WYJASNIONE", "WYJAŚNIONE", "Uzasadnione (np. zasada programu)"],
   ["KOLIZJA", "KOLIZJA", "Dwie różne osoby o tych samych danych"],
@@ -207,9 +210,10 @@ const DECISIONS = [
 const KIND = { ISSUE: "wydał", RESERVE: "zarezerwował" };
 const SOURCE = { EUDI: "Portfel UE ✓", EID_NFC: "e-dowód ✓", MANUAL: "wpis ręczny ⚠" };
 const FRESH_OK_S = 15 * 60;
-const FRESH_WARN_S = 6 * 3600; // jak max_age_h agregatu
+let FRESH_WARN_S = 6 * 3600; // najkrótszy max_age_h zasobów drogich (z konfiguracji)
 
 const STATE_URL = "/api/v1/state";
+const CONFIG_URL = "/api/v1/config";
 const DECISION_URL = "/api/v1/decision";
 const REVEAL_URL = "/api/v1/ops/reveal";
 const OPS_STATUS_URL = "/api/v1/ops/status";
@@ -243,7 +247,7 @@ function el(tag, attrs, ...children) {
   }
   return node;
 }
-const resName = (code) => RESOURCES[code] || code;
+const resName = (code) => (RESOURCES[code] ? RESOURCES[code].name : code);
 const orgName = (code) => ORGS[code] || code;
 const pointName = (id) => (POINTS[id] ? POINTS[id].name : id);
 const flagKey = (f) => f.fp + "|" + f.resource;
@@ -266,6 +270,51 @@ function freshness(iso) {
   return { text, cls: s < FRESH_OK_S ? "ok" : s < FRESH_WARN_S ? "warn" : "bad" };
 }
 
+const orgList = () => [...new Set(Object.values(POINTS).map((p) => p.org))];
+const orgCount = () => orgList().length;
+const orgWord = (n) => (n === 1 ? "organizacja" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "organizacje" : "organizacji");
+function resRule(code) {
+  const r = RESOURCES[code];
+  if (!r) return "";
+  return `limit ${r.limit}/os. · ` + (r.expensive ? `drogi, ≤ ${r.max_age_h ?? "?"} h` : "tani");
+}
+
+function applyConfig(cfg) {
+  ACTION_NAME = cfg.action_name || cfg.action_id || ACTION_NAME;
+  POINTS = {};
+  STOCK = {};
+  for (const p of cfg.points || []) {
+    POINTS[p.id] = { name: p.name, org: p.org };
+    if (p.stock) STOCK[p.id] = p.stock;
+  }
+  RESOURCES = {};
+  for (const r of cfg.resources || []) RESOURCES[r.code] = r;
+  const ages = Object.values(RESOURCES).filter((r) => r.expensive && r.max_age_h).map((r) => r.max_age_h);
+  FRESH_WARN_S = (ages.length ? Math.min(...ages) : 6) * 3600;
+  renderHeader();
+}
+
+function renderHeader() {
+  document.getElementById("actionInfo").textContent =
+    `${ACTION_NAME} · wspólna ewidencja ${orgList().map(orgName).join(" + ")}`;
+  const h = FRESH_WARN_S / 3600;
+  const expensive = Object.values(RESOURCES).filter((r) => r.expensive);
+  document.getElementById("freshLegend").textContent =
+    `Zielony: synchronizacja do 15 min · żółty: do ${h} h · czerwony: starsza lub nigdy.` +
+    (expensive.length ? ` Zasoby drogie (${expensive.map((r) => r.name).join(", ")}) wydajemy tylko przy świeżych danych.` : "");
+  document.getElementById("stockNote").textContent = Object.keys(STOCK).length
+    ? "Stan na start i limity z konfiguracji akcji (strona „Nowa akcja”)."
+    : "Konfiguracja akcji nie podaje stanu magazynu: pokazujemy tylko liczbę wydań.";
+}
+
+async function loadConfig() {
+  if (configLoaded) return;
+  try {
+    applyConfig(await getJson(CONFIG_URL));
+    configLoaded = true;
+  } catch (_) { /* stary serwer bez /config: zostają wartości zapasowe */ }
+}
+
 // Serwer liczy wydania na organizację; w tej akcji organizacja ma jeden punkt.
 function issuedAt(issued, pointId, res) {
   const org = POINTS[pointId] && POINTS[pointId].org;
@@ -282,7 +331,7 @@ function renderKpis(data) {
   const tile = (cls, v, l) => el("div", { class: "kpi " + cls }, el("div", { class: "v" }, v), el("div", { class: "l" }, l));
   document.getElementById("kpis").replaceChildren(
     tile("ink", total, "wydań zasobów deficytowych"),
-    tile("ink", ids.length, "punkty, 2 organizacje, jedna ewidencja"),
+    tile("ink", ids.length, `punkty, ${orgCount()} ${orgWord(orgCount())}, jedna ewidencja`),
     tile(fresh === ids.length ? "ok" : fresh ? "warn" : "bad", `${fresh}/${ids.length}`, "punkty z aktualnymi danymi"),
     tile(open ? "bad" : "ok", open, open === 1 ? "duplikat do decyzji" : "duplikaty do decyzji"),
   );
@@ -293,13 +342,19 @@ function renderStock(issued) {
   box.replaceChildren();
   for (const id of Object.keys(POINTS)) {
     const rows = Object.keys(RESOURCES).map((res) => {
-      const start = (STOCK[id] && STOCK[id][res]) || 0;
+      const name = el("div", { class: "res-name" }, resName(res), el("small", {}, resRule(res)));
       const out = issuedAt(issued, id, res);
+      const start = STOCK[id] ? STOCK[id][res] : undefined;
+      if (typeof start !== "number") {
+        // Brak stanu na start w konfiguracji: nie zgadujemy, pokazujemy same wydania.
+        return el("div", { class: "res-row" }, name, el("div", {}),
+          el("div", { class: "res-num" }, el("b", {}, out), el("span", {}, " wydano")));
+      }
       const left = Math.max(0, start - out);
       const pct = start ? Math.round((left / start) * 100) : 0;
       const cls = left === 0 ? "out" : pct <= 25 ? "low" : "";
       return el("div", { class: "res-row" },
-        el("div", { class: "res-name" }, resName(res)),
+        name,
         el("div", { class: "bar", title: `zostało ${left} z ${start}` }, el("i", { class: cls, style: `width:${pct}%` })),
         el("div", { class: "res-num" }, el("b", {}, left), el("span", {}, ` / ${start} · wyd. ${out}`)));
     });
@@ -362,7 +417,8 @@ function renderFlags(flags) {
     box.append(el("div", { class: "flag" + (f.decision ? " done" : "") + (isNew(f) ? " new" : "") },
       el("div", {},
         el("div", { class: "flag-title" },
-          `${resName(f.resource)}: ${f.records.length}× ta sama osoba`, status,
+          `${resName(f.resource)}: ${f.records.length}× ta sama osoba` +
+            (RESOURCES[f.resource] ? ` (limit ${RESOURCES[f.resource].limit})` : ""), status,
           el("span", { class: "fp", title: "pseudonim osoby: " + f.fp }, "pseudonim " + f.fp.slice(0, 8) + "…")),
         el("div", { class: "visits" }, visits)),
       el("div", { class: "actions" }, buttons),
@@ -516,6 +572,7 @@ async function refresh() {
     try {
       const data = await getJson(STATE_URL);
       mode = "live";
+      await loadConfig();
       setConn("live", "NA ŻYWO");
       await refreshOps();
       render(data);
@@ -523,6 +580,7 @@ async function refresh() {
       return;
     } catch (_) { /* zapas niżej */ }
   }
+  if (!forceMock) await loadConfig();
   const mock = await loadMock();
   mode = "mock";
   if (mock) {
@@ -566,6 +624,7 @@ async function decide(flag, status, button) {
   refresh();
 }
 
+renderHeader();
 document.getElementById("revealForm").addEventListener("submit", submitReveal);
 document.getElementById("revealCancel").addEventListener("click", () => document.getElementById("revealDlg").close());
 refresh();

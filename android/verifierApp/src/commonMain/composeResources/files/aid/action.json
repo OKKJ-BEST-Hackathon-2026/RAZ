@@ -7,12 +7,20 @@
     {
       "id": "P-A",
       "name": "OPS Lądek",
-      "org": "OPS"
+      "org": "OPS",
+      "stock": {
+        "OSUSZACZ": 20,
+        "AGREGAT": 6
+      }
     },
     {
       "id": "P-B",
       "name": "Caritas Stronie",
-      "org": "CARITAS"
+      "org": "CARITAS",
+      "stock": {
+        "OSUSZACZ": 12,
+        "AGREGAT": 2
+      }
     }
   ],
   "resources": [
