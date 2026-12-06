@@ -1,5 +1,5 @@
-// A7: synchronizacja na udawanym serwerze w pamięci (zachowanie jak server/app.py: INSERT OR IGNORE,
-// server_seq, rekordy innych punktów > cursor, last_sync). Bez sieci.
+// A7: synchronizacja na udawanym serwerze w pamięci (zachowanie jak server/app.py na main: zapis po id
+// bez dubli, server_seq, PEŁNA historia innych punktów niezależnie od kursora, last_sync). Bez sieci.
 package eu.europa.ec.euidi.verifier.aid
 
 import kotlinx.coroutines.test.runTest
@@ -31,7 +31,7 @@ private class FakeServer : SyncTransport {
         lastSync[request.pointId] = "2026-12-06T11:${(clock++).toString().padStart(2, '0')}:00Z"
         return SyncResponse(
             accepted = request.records.map { it.id },
-            records = rows.filter { (seq, r) -> r.pointId != request.pointId && seq > request.cursor }.map { it.second },
+            records = rows.filter { (_, r) -> r.pointId != request.pointId }.map { it.second },
             cursor = rows.size.toLong(),
             lastSync = lastSync.toMap(),
         )
@@ -80,15 +80,57 @@ class AidSyncTest {
     }
 
     @Test
-    fun sentRecordsAreNotResent() = runTest {
+    fun repeatedSyncDoesNotDuplicate() = runTest {
+        val s = store()
+        s.setServerUrl("http://x:8000")
+        val e = engine(s)
+        e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
+        assertEquals(SyncResult.Ok(sent = 1, received = 0), sync(s).sync("P-A"))
+        // Druga synchronizacja wysyła wpis ponownie (bezpieczna powtórka), ale nic nowego.
+        assertEquals(SyncResult.Ok(sent = 0, received = 0), sync(s).sync("P-A"))
+        assertEquals(1, server.rows.size)
+        assertTrue(store().pending("P-A").isEmpty())
+    }
+
+    @Test
+    fun serverLostDataGetsOwnRecordsBack() = runTest {
         val s = store()
         s.setServerUrl("http://x:8000")
         val e = engine(s)
         e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
         sync(s).sync("P-A")
+        server.rows.clear() // reset bazy serwera
         sync(s).sync("P-A")
-        assertEquals(listOf(1, 0), server.requests.map { it.records.size })
-        assertTrue(store().pending("P-A").isEmpty())
+        assertEquals(1, server.rows.size)
+        // Punkt B znowu widzi wydanie z A → CZERWONY.
+        sync(s).sync("P-B")
+        assertIs<Decision.Red>(engine(store()).evaluate("P-B", e.fingerprint(manual)).first().decision)
+    }
+
+    @Test
+    fun newServerGetsAllOwnRecords() = runTest {
+        val s = store()
+        s.setServerUrl("http://laptop-b:8000")
+        val e = engine(s)
+        e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
+        sync(s).sync("P-A")
+        // Zmiana serwera: inna maszyna, pusta baza.
+        val other = FakeServer()
+        s.setServerUrl("http://57.131.159.119:8000")
+        AidSync(s, other, action = { action }).sync("P-A")
+        assertEquals(1, other.rows.size)
+    }
+
+    @Test
+    fun receivedCountsOnlyNewRecords() = runTest {
+        val s = store()
+        s.setServerUrl("http://x:8000")
+        val e = engine(s)
+        e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI)
+        sync(s).sync("P-A")
+        assertEquals(SyncResult.Ok(0, 1), sync(s).sync("P-B"))
+        // Serwer oddaje pełną historię, ale to nic nowego.
+        assertEquals(SyncResult.Ok(0, 0), sync(s).sync("P-B"))
     }
 
     @Test
