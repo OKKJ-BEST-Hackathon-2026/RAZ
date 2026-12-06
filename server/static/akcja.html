@@ -1,0 +1,412 @@
+<!doctype html>
+<!-- C: strona „Nowa akcja” dla gminy. Tworzy action.json w schemacie shared/action.json (docs/KONTRAKTY.md §3).
+     Działa w przeglądarce, nic nie wysyła na serwer. QR: biblioteka qrcode-generator z CDN (bez sieci: tylko plik). -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZ — nowa akcja</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #eef1f5; --card: #ffffff; --ink: #0f172a; --muted: #475569; --faint: #94a3b8; --line: #e2e8f0;
+    --navy: #0b1f3a; --green: #15803d; --green-bg: #dcfce7; --amber: #b45309; --amber-bg: #fef3c7;
+    --red: #b91c1c; --red-bg: #fee2e2; --grey-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 18px; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .8rem 1.5rem; background: var(--navy); color: #fff; }
+  .brand b { font-size: 1.9rem; letter-spacing: .08em; margin-right: .6rem; }
+  .brand span { font-size: 1.2rem; font-weight: 600; }
+  .brand small { display: block; font-size: .85rem; opacity: .75; }
+  header a { color: #fff; font-weight: 700; text-decoration: none; border: 2px solid rgba(255,255,255,.4); padding: .35rem .9rem; border-radius: 999px; }
+  main { display: grid; grid-template-columns: 3fr 2fr; gap: 1.1rem; padding: 1.1rem 1.5rem 1.5rem; align-items: start; }
+  section { background: var(--card); border-radius: 16px; padding: 1rem 1.2rem; box-shadow: 0 1px 2px rgba(15,23,42,.06); margin-bottom: 1.1rem; }
+  h2 { margin: 0 0 .8rem; font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  label { display: block; font-weight: 700; font-size: .85rem; margin: .6rem 0 .25rem; }
+  input, textarea { width: 100%; font: inherit; font-size: .95rem; padding: .4rem .55rem; border: 2px solid var(--line); border-radius: 8px; background: #fff; }
+  input:focus, textarea:focus { outline: none; border-color: var(--navy); }
+  input[type=checkbox] { width: 1.2rem; height: 1.2rem; }
+  input.bad { border-color: var(--red); background: var(--red-bg); }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: .8rem; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: .75rem; text-transform: uppercase; color: var(--muted); padding: .3rem .3rem; }
+  td { padding: .25rem .3rem; vertical-align: middle; }
+  td.c { text-align: center; }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
+  button { font: inherit; font-weight: 800; font-size: .9rem; padding: .45rem .9rem; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button.go { background: var(--navy); border-color: var(--navy); color: #fff; }
+  button.x { padding: .2rem .55rem; color: var(--red); }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
+  .secret { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: end; }
+  .note { color: var(--muted); font-size: .8rem; margin-top: .4rem; }
+  .warn { background: var(--amber-bg); color: #78350f; border-left: 6px solid var(--amber); border-radius: 10px; padding: .7rem .9rem; font-size: .9rem; }
+  .warn b { color: var(--amber); }
+  #errors { color: var(--red); font-weight: 700; font-size: .9rem; }
+  #errors:empty { display: none; }
+  pre { background: var(--grey-bg); border-radius: 10px; padding: .7rem .8rem; font-size: .75rem; max-height: 22rem; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-all; }
+  #qr { display: flex; justify-content: center; align-items: center; min-height: 12rem; background: #fff; border: 2px dashed var(--line); border-radius: 12px; padding: .6rem; }
+  #qr svg { width: 100%; max-width: 22rem; height: auto; }
+  #qrNote { text-align: center; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div><b>RAZ</b><span>Nowa akcja pomocowa</span></div>
+    <small>Gmina ustala punkty, zasoby i limity. Strona tworzy plik konfiguracji dla serwera i telefonów punktów.</small>
+  </div>
+  <a href="/">← Panel koordynatora</a>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Akcja</h2>
+      <label for="name">Nazwa akcji</label>
+      <input id="name" placeholder="np. Powódź 2026, gmina X">
+      <label for="aid">Identyfikator akcji (bez spacji)</label>
+      <input id="aid" class="mono" placeholder="powodz-2026">
+      <div class="note">Każda akcja ma własny klucz. Odciski z różnych akcji nie dają się ze sobą połączyć.</div>
+    </section>
+
+    <section>
+      <h2>Punkty wydawania</h2>
+      <table>
+        <thead><tr><th style="width:6rem">Id</th><th>Nazwa punktu</th><th style="width:8rem">Organizacja</th><th id="stockHead">Magazyn na start</th><th></th></tr></thead>
+        <tbody id="points"></tbody>
+      </table>
+      <div class="row"><button id="addPoint">+ Dodaj punkt</button></div>
+      <div class="note">Magazyn na start to pole dodatkowe (<span class="mono">stock</span>): serwer i aplikacja na razie je pomijają.</div>
+    </section>
+
+    <section>
+      <h2>Zasoby deficytowe</h2>
+      <table>
+        <thead><tr><th style="width:8rem">Kod</th><th>Nazwa</th><th style="width:5rem">Limit na osobę</th><th style="width:5rem" class="c">Drogi</th><th style="width:7rem">Świeżość danych (h)</th><th></th></tr></thead>
+        <tbody id="resources"></tbody>
+      </table>
+      <div class="row"><button id="addRes">+ Dodaj zasób</button></div>
+      <div class="note">Drogi zasób punkt wydaje tylko przy świeżych danych z innych punktów; inaczej tylko rezerwuje (ŻÓŁTY).</div>
+    </section>
+
+    <section>
+      <h2>Klucze</h2>
+      <div class="secret">
+        <div><label for="hmac">Klucz odcisku (HMAC, 32 bajty, losowy)</label><input id="hmac" class="mono" readonly></div>
+        <button id="regen" title="Losuje nowy klucz i token">Wylosuj nowe</button>
+      </div>
+      <label for="token">Token synchronizacji punktów (losowy)</label>
+      <input id="token" class="mono" readonly>
+      <label for="opsKey">Klucz publiczny OPS do odkrywania tożsamości (opcjonalnie)</label>
+      <textarea id="opsKey" rows="3" placeholder="Wklej wynik: python3 ops_demo.py publiczny (z katalogu server/). Puste = bez odkrywania tożsamości."></textarea>
+      <div class="note">Klucz OPS jest publiczny: można go rozdać punktom. Klucz prywatny zostaje tylko na serwerze OPS.</div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Gotowa konfiguracja</h2>
+      <div class="warn"><b>Uwaga, plik zawiera tajny klucz akcji.</b> Kto go ma, może sprawdzać, czy dana osoba dostała pomoc.
+        Nie wysyłaj go mailem ani nie rób zdjęć QR. W prawdziwym wdrożeniu telefon wczytuje klucz raz, prosto do sprzętowego
+        magazynu kluczy (Android Keystore, bez możliwości odczytu), a klucz traci ważność po zakończeniu akcji.
+        W tym demo klucz jest zwykłym tekstem.</div>
+      <div id="errors"></div>
+      <div class="row">
+        <button class="go" id="download">Pobierz action.json</button>
+        <button id="copy">Kopiuj</button>
+        <label style="margin:0; font-weight:600; font-size:.85rem; display:flex; gap:.4rem; align-items:center;">
+          <input type="file" id="load" accept=".json,application/json" style="display:none">
+          <button type="button" id="loadBtn">Wczytaj istniejący…</button>
+        </label>
+      </div>
+      <div class="note">Plik trafia do <span class="mono">shared/action.json</span> (serwer) i do aplikacji punktu
+        (<span class="mono">composeResources/files/aid/action.json</span>). Oba muszą być identyczne.</div>
+    </section>
+
+    <section>
+      <h2>QR dla telefonów punktów</h2>
+      <div id="qr"></div>
+      <div class="note" id="qrNote"></div>
+      <div class="note">Aplikacja punktu jeszcze nie czyta tego kodu: dziś konfiguracja jest wbudowana w APK. QR pokazuje, jak gmina rozda konfigurację bez internetu.</div>
+    </section>
+
+    <section>
+      <h2>Podgląd action.json</h2>
+      <pre id="out"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+// Szablon: shared/action.json z repo (6.12). Klucz i token są losowane od nowa przy otwarciu strony.
+const TEMPLATE = {
+  action_id: "powodz-demo",
+  action_name: "Powódź 2026, gmina X (demo)",
+  points: [
+    { id: "P-A", name: "OPS Lądek", org: "OPS", stock: { OSUSZACZ: 20, AGREGAT: 6 } },
+    { id: "P-B", name: "Caritas Stronie", org: "CARITAS", stock: { OSUSZACZ: 12, AGREGAT: 2 } },
+  ],
+  resources: [
+    { code: "OSUSZACZ", name: "Osuszacz", limit: 1, expensive: false },
+    { code: "AGREGAT", name: "Agregat", limit: 1, expensive: true, max_age_h: 6 },
+  ],
+};
+
+const $ = (id) => document.getElementById(id);
+let points = [];
+let resources = [];
+
+// --- losowe sekrety -----------------------------------------------------------
+function b64u(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function randomB64u(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return b64u(a);
+}
+function regen() {
+  $("hmac").value = randomB64u(32); // jak w shared/action.json: 32 bajty, 43 znaki
+  $("token").value = randomB64u(24);
+  update();
+}
+
+function slug(s) {
+  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[łŁ]/g, "l")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+}
+
+// --- tabele ---------------------------------------------------------------------
+function input(value, onInput, attrs = {}) {
+  const el = document.createElement("input");
+  Object.assign(el, attrs);
+  if (attrs.type === "checkbox") el.checked = !!value; else el.value = value ?? "";
+  el.addEventListener(attrs.type === "checkbox" ? "change" : "input", () => {
+    onInput(attrs.type === "checkbox" ? el.checked : el.value);
+    update();
+  });
+  return el;
+}
+function td(...kids) { const c = document.createElement("td"); c.append(...kids); return c; }
+function removeBtn(onClick) {
+  const b = document.createElement("button"); b.className = "x"; b.textContent = "✕"; b.title = "Usuń";
+  b.addEventListener("click", onClick); return b;
+}
+
+function renderPoints() {
+  const body = $("points");
+  body.replaceChildren();
+  points.forEach((p, i) => {
+    const stockBox = document.createElement("div");
+    stockBox.style.cssText = "display:flex; gap:.3rem; flex-wrap:wrap";
+    for (const r of resources) {
+      const wrap = document.createElement("span");
+      wrap.style.cssText = "display:flex; align-items:center; gap:.2rem; font-size:.75rem; color:var(--muted)";
+      wrap.append(r.code || "?", input(p.stock[r.code] ?? "", (v) => { p.stock[r.code] = v; }, { type: "number", min: 0, style: "width:4.2rem" }));
+      stockBox.append(wrap);
+    }
+    const tr = document.createElement("tr");
+    tr.append(
+      td(input(p.id, (v) => { p.id = v.trim(); }, { className: "mono" })),
+      td(input(p.name, (v) => { p.name = v; })),
+      td(input(p.org, (v) => { p.org = v.trim().toUpperCase(); }, { className: "mono" })),
+      td(stockBox),
+      td(removeBtn(() => { points.splice(i, 1); renderPoints(); update(); })));
+    body.append(tr);
+  });
+}
+
+function renderResources() {
+  const body = $("resources");
+  body.replaceChildren();
+  resources.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    const age = input(r.max_age_h ?? "", (v) => { r.max_age_h = v; }, { type: "number", min: 1 });
+    age.disabled = !r.expensive;
+    tr.append(
+      td(input(r.code, (v) => { r.code = v.trim().toUpperCase(); renderPoints(); }, { className: "mono" })),
+      td(input(r.name, (v) => { r.name = v; })),
+      td(input(r.limit, (v) => { r.limit = v; }, { type: "number", min: 1 })),
+      td(input(r.expensive, (v) => { r.expensive = v; if (v && !r.max_age_h) r.max_age_h = 6; renderResources(); }, { type: "checkbox" })),
+      td(age),
+      td(removeBtn(() => { resources.splice(i, 1); renderResources(); renderPoints(); update(); })));
+    tr.children[3].className = "c";
+    body.append(tr);
+  });
+}
+
+// --- budowanie i walidacja ------------------------------------------------------
+function build() {
+  const errors = [];
+  const name = $("name").value.trim();
+  const actionId = $("aid").value.trim();
+  if (!name) errors.push("Podaj nazwę akcji.");
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(actionId)) errors.push("Identyfikator akcji: małe litery, cyfry i „-”.");
+
+  const ids = new Set();
+  const outPoints = points.map((p) => {
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(p.id)) errors.push(`Punkt „${p.name || "?"}”: id tylko litery, cyfry, „-”, „_”.`);
+    else if (ids.has(p.id)) errors.push(`Powtórzone id punktu: ${p.id}.`);
+    ids.add(p.id);
+    if (!p.name.trim()) errors.push(`Punkt ${p.id}: brak nazwy.`);
+    if (!/^[A-Z0-9_]{2,20}$/.test(p.org)) errors.push(`Punkt ${p.id}: organizacja wielkimi literami, np. OPS.`);
+    const out = { id: p.id, name: p.name.trim(), org: p.org };
+    const stock = {};
+    for (const r of resources) {
+      const v = p.stock[r.code];
+      if (v !== "" && v != null) {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0) errors.push(`Punkt ${p.id}: magazyn ${r.code} musi być liczbą ≥ 0.`);
+        else stock[r.code] = n;
+      }
+    }
+    if (Object.keys(stock).length) out.stock = stock;
+    return out;
+  });
+  if (outPoints.length < 1) errors.push("Dodaj co najmniej jeden punkt.");
+
+  const codes = new Set();
+  const outRes = resources.map((r) => {
+    if (!/^[A-Z0-9_]{2,20}$/.test(r.code)) errors.push(`Zasób „${r.name || "?"}”: kod wielkimi literami, np. AGREGAT.`);
+    else if (codes.has(r.code)) errors.push(`Powtórzony kod zasobu: ${r.code}.`);
+    codes.add(r.code);
+    if (!r.name.trim()) errors.push(`Zasób ${r.code}: brak nazwy.`);
+    const limit = Number(r.limit);
+    if (!Number.isInteger(limit) || limit < 1) errors.push(`Zasób ${r.code}: limit musi być liczbą ≥ 1.`);
+    const out = { code: r.code, name: r.name.trim(), limit, expensive: !!r.expensive };
+    if (r.expensive) {
+      const age = Number(r.max_age_h);
+      if (!Number.isInteger(age) || age < 1) errors.push(`Zasób ${r.code}: podaj świeżość danych w godzinach (≥ 1).`);
+      out.max_age_h = age;
+    }
+    return out;
+  });
+  if (outRes.length < 1) errors.push("Dodaj co najmniej jeden zasób.");
+
+  const action = { action_id: actionId, action_name: name, hmac_key_b64u: $("hmac").value, token: $("token").value };
+  const ops = $("opsKey").value.replace(/\s+/g, "").replace(/^"?ops_public_key_b64u"?:?"?|"?,?$/g, "");
+  if (ops) {
+    if (!/^[A-Za-z0-9_-]{200,1200}$/.test(ops)) errors.push("Klucz OPS: wklej sam ciąg base64url z ops_demo.py publiczny.");
+    action.ops_public_key_b64u = ops;
+  }
+  action.points = outPoints;
+  action.resources = outRes;
+  return { action, errors };
+}
+
+// Ten sam układ co shared/action.json: punkty i zasoby po jednym w linii.
+function pretty(a) {
+  const line = (o) => "    " + JSON.stringify(o).replace(/":/g, "\": ").replace(/,"/g, ", \"");
+  const head = Object.entries(a).filter(([k]) => k !== "points" && k !== "resources")
+    .map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+  return "{\n" + head.join(",\n") + ",\n" +
+    '  "points": [\n' + a.points.map(line).join(",\n") + "\n  ],\n" +
+    '  "resources": [\n' + a.resources.map(line).join(",\n") + "\n  ]\n}\n";
+}
+
+let current = null;
+function update() {
+  const { action, errors } = build();
+  current = errors.length ? null : action;
+  $("errors").textContent = errors.join(" ");
+  $("download").disabled = $("copy").disabled = !current;
+  $("out").textContent = pretty(action);
+  renderQr(current);
+}
+
+// --- QR -------------------------------------------------------------------------
+function renderQr(action) {
+  const box = $("qr");
+  const note = $("qrNote");
+  if (!action) { box.replaceChildren(); note.textContent = "Popraw błędy, żeby zobaczyć QR."; return; }
+  if (typeof window.qrcode !== "function") {
+    box.replaceChildren();
+    note.textContent = "Brak biblioteki QR (strona bez internetu). Użyj przycisku „Pobierz action.json”.";
+    return;
+  }
+  const text = JSON.stringify(action);
+  try {
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+    const qr = qrcode(0, "L");
+    qr.addData(text, "Byte");
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+    note.textContent = `${new TextEncoder().encode(text).length} bajtów, ${qr.getModuleCount()}×${qr.getModuleCount()} modułów. Pokaż z bliska, na żywo, każdemu punktowi osobno.`;
+  } catch (e) {
+    box.replaceChildren();
+    note.textContent = "Konfiguracja za duża na jeden QR. Użyj pliku action.json.";
+  }
+}
+
+// --- akcje ----------------------------------------------------------------------
+function download() {
+  if (!current) return;
+  const blob = new Blob([pretty(current)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "action.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function copy() {
+  if (!current) return;
+  try { await navigator.clipboard.writeText(pretty(current)); $("copy").textContent = "Skopiowano ✓"; }
+  catch (_) { $("copy").textContent = "Nie udało się"; }
+  setTimeout(() => { $("copy").textContent = "Kopiuj"; }, 1500);
+}
+
+function load(data, keepSecrets) {
+  $("name").value = data.action_name || "";
+  $("aid").value = data.action_id || "";
+  if (keepSecrets) $("aid").dataset.touched = "1"; else delete $("aid").dataset.touched;
+  if (keepSecrets) {
+    if (data.hmac_key_b64u) $("hmac").value = data.hmac_key_b64u;
+    if (data.token) $("token").value = data.token;
+  }
+  $("opsKey").value = data.ops_public_key_b64u || "";
+  resources = (data.resources || []).map((r) => ({ ...r }));
+  points = (data.points || []).map((p) => ({ ...p, stock: { ...(p.stock || {}) } }));
+  renderResources();
+  renderPoints();
+  update();
+}
+
+function nextPointId() {
+  for (let i = 0; i < 26; i++) {
+    const id = "P-" + String.fromCharCode(65 + i);
+    if (!points.some((p) => p.id === id)) return id;
+  }
+  return "P-" + (points.length + 1);
+}
+
+$("name").addEventListener("input", () => { if (!$("aid").dataset.touched) $("aid").value = slug($("name").value); update(); });
+$("aid").addEventListener("input", () => { $("aid").dataset.touched = "1"; update(); });
+$("opsKey").addEventListener("input", update);
+$("regen").addEventListener("click", regen);
+$("download").addEventListener("click", download);
+$("copy").addEventListener("click", copy);
+$("addPoint").addEventListener("click", () => { points.push({ id: nextPointId(), name: "", org: "", stock: {} }); renderPoints(); update(); });
+$("addRes").addEventListener("click", () => { resources.push({ code: "", name: "", limit: 1, expensive: false }); renderResources(); renderPoints(); update(); });
+$("loadBtn").addEventListener("click", () => $("load").click());
+$("load").addEventListener("change", async () => {
+  const f = $("load").files[0];
+  if (!f) return;
+  try { load(JSON.parse(await f.text()), true); }
+  catch (_) { $("errors").textContent = "To nie jest poprawny plik action.json."; }
+  $("load").value = "";
+});
+
+regen();
+load(TEMPLATE, false);
+</script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" onload="update()" onerror="update()"></script>
+</body>
+</html>

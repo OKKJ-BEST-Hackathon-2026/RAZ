@@ -1,6 +1,8 @@
 // A2: modele danych (docs/KONTRAKTY.md §3, §6). Pola JSON 1:1 z kontraktem (snake_case).
 package eu.europa.ec.euidi.verifier.aid
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,6 +22,7 @@ internal data class Action(
     val token: String,
     val points: List<Point>,
     val resources: List<Resource>,
+    @SerialName("ops_public_key_b64u") val opsPublicKeyB64u: String? = null,
 ) {
     val hmacKey: ByteArray get() = Fingerprint.b64uDecode(hmacKeyB64u)
 
@@ -60,6 +63,11 @@ internal data class AidRecord(
     val resource: String,
     val source: IdSource,
     @SerialName("device_ts") val deviceTs: String, // ISO-8601 UTC
+    // OPS: szyfrogram tożsamości; null = brak klucza albo VOID. Pustego pola nie wysyłamy wcale:
+    // serwer bez integracji OPS odrzuca nieznane pola (extra="forbid"), nawet "id_enc": null.
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("id_enc") val idEnc: String? = null,
 )
 
 /** Wynik decyzji dla jednego zasobu (KONTRAKTY §6); kolor kafla na ekranie wyniku. */

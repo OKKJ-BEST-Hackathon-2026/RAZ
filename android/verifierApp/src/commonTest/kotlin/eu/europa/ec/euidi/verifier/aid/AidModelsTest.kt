@@ -40,16 +40,25 @@ class AidModelsTest {
 
     @Test
     fun recordRoundTripMatchesContract() {
-        val line = """{"id":"u1","point_id":"P-A","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ",""" +
+        val legacy = """{"id":"u1","point_id":"P-A","kind":"ISSUE","ref":null,"fp":"1n4qMAH1oJXtyq6ErZRRbQ",""" +
             """"resource":"OSUSZACZ","source":"EUDI","device_ts":"2026-12-06T09:14:03Z"}"""
-        val r = AidJson.decodeFromString<AidRecord>(line)
+        val r = AidJson.decodeFromString<AidRecord>(legacy)
         assertEquals(RecordKind.ISSUE, r.kind)
         assertEquals(IdSource.EUDI, r.source)
         assertEquals("P-A", r.pointId)
+        assertNull(r.idEnc)
 
+        // Bez szyfrogramu: dokładnie stary format (serwer bez OPS przyjmuje), "ref": null zostaje.
         val out = AidJson.encodeToString(r)
-        assertEquals(AidJson.parseToJsonElement(line), AidJson.parseToJsonElement(out))
+        assertEquals(AidJson.parseToJsonElement(legacy), AidJson.parseToJsonElement(out))
         assertTrue("ref" in AidJson.parseToJsonElement(out).jsonObject)
+        assertTrue("id_enc" !in AidJson.parseToJsonElement(out).jsonObject)
+
+        // Z szyfrogramem: pole id_enc jest w JSON-ie i wraca po odczycie.
+        val withEnc = r.copy(idEnc = "x".repeat(342))
+        val outEnc = AidJson.encodeToString(withEnc)
+        assertTrue("id_enc" in AidJson.parseToJsonElement(outEnc).jsonObject)
+        assertEquals(withEnc, AidJson.decodeFromString<AidRecord>(outEnc))
     }
 
     @Test
