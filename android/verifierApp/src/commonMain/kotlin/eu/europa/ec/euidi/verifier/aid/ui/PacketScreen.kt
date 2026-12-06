@@ -69,6 +69,8 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
             if (it.newRecords > 0) onChanged()
         }
     }
+    // Automatyczny odbiór SMS jest domyślnie włączony: przy pierwszym wejściu system pyta o uprawnienie.
+    LaunchedEffect(Unit) { auto.enableByDefault() }
     AidBigButton("Bez internetu: SMS / LoRa", onClick = { open = true }, primary = false)
     if (auto.supported) {
         if (auto.enabled) {

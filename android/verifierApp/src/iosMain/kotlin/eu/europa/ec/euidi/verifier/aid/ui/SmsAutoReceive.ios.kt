@@ -7,4 +7,5 @@ internal actual fun rememberSmsAutoReceive(): SmsAutoReceive = object : SmsAutoR
     override val supported = false
     override val enabled = false
     override fun enable() {}
+    override fun enableByDefault() {}
 }

@@ -93,6 +93,24 @@ internal class AidSync(
         }
     }
 
+    /**
+     * Jedyna automatyczna synchronizacja: pierwsza po aktywacji punktu kodem. Przy aktywacji z siecią robi ją
+     * już [activate]; tu nadrabiamy aktywację bez sieci (kod zapisany, niepotwierdzony). Po pierwszym udanym
+     * syncu punkt jest potwierdzony i dalej synchronizujemy tylko przyciskiem.
+     * null = nic do zrobienia (brak kodu albo już potwierdzony).
+     */
+    suspend fun firstSyncIfNeeded(pointId: String): SyncResult? {
+        val settings = store.settings()
+        if (pointId !in settings.pointCodes || pointId in settings.verifiedPoints) return null
+        // Telefony aktywowane przed tą zmianą: udany sync zostawił ślad w stanie profilu.
+        val state = store.syncState(pointId)
+        if (state.cursor > 0 || state.lastSync.isNotEmpty() || state.acked.isNotEmpty()) {
+            store.markVerified(pointId)
+            return null
+        }
+        return sync(pointId)
+    }
+
     suspend fun sync(pointId: String): SyncResult = try {
         val a = action()
         val settings = store.settings()
@@ -108,6 +126,7 @@ internal class AidSync(
         val request = SyncRequest(pointId, store.syncState(pointId).cursor, own)
         val response = transport.send(normalizeUrl(url), code, request)
         store.applySync(pointId, response.accepted, response.records, response.cursor, response.lastSync)
+        store.markVerified(pointId)
         SyncResult.Ok(
             sent = response.accepted.count { it in pendingIds },          // nowe (wcześniej niewysłane)
             received = response.records.count { it.id !in known },        // nowe od innych punktów

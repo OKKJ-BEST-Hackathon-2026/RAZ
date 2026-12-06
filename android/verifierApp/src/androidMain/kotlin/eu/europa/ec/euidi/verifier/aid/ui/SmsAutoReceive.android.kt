@@ -25,10 +25,17 @@ private fun Context.smsGranted() =
 internal actual fun rememberSmsAutoReceive(): SmsAutoReceive {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(context.smsGranted()) }
-    var asked by remember { mutableStateOf(false) }
+    // Zapamiętane między uruchomieniami: domyślne pytanie tylko raz, potem przycisk (po odmowie → ustawienia).
+    val prefs = remember { context.applicationContext.getSharedPreferences("aid_sms_inbox", Context.MODE_PRIVATE) }
+    var asked by remember { mutableStateOf(prefs.getBoolean("asked", false)) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
+    }
+
+    fun request() {
         asked = true
+        prefs.edit().putBoolean("asked", true).apply()
+        launcher.launch(Manifest.permission.RECEIVE_SMS)
     }
     // Po powrocie z ustawień aplikacji.
     LifecycleEffect(LocalLifecycleOwner.current, Lifecycle.Event.ON_RESUME) { granted = context.smsGranted() }
@@ -38,13 +45,17 @@ internal actual fun rememberSmsAutoReceive(): SmsAutoReceive {
         override val enabled get() = granted
         override fun enable() {
             if (!asked) {
-                launcher.launch(Manifest.permission.RECEIVE_SMS)
+                request()
             } else {
                 // Po odmowie system może już nie pokazać pytania: wtedy ustawienia aplikacji → Uprawnienia → SMS.
                 val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { context.startActivity(settings) }
             }
+        }
+
+        override fun enableByDefault() {
+            if (!granted && !asked) request()
         }
     }
 }
