@@ -111,29 +111,50 @@ internal fun AidHomeScreen(navController: NavController) {
         state = HomeState(a, active, sel, store.syncState(sel).lastSync, store.pending(sel).size)
     }
 
+    fun showResult(r: SyncResult, first: Boolean = false) {
+        syncMessage = when (r) {
+            is SyncResult.Ok -> (if (first) "Pierwsza synchronizacja: " else "Zsynchronizowano: ") +
+                "wysłano ${r.sent}, odebrano ${r.received}" to false
+            is SyncResult.Failed -> (if (first) "Pierwsza synchronizacja się nie udała: " else "") + r.message to true
+            SyncResult.Unauthorized -> {
+                codeRejected = true
+                "${SyncResult.Unauthorized.MESSAGE}. Wpisz kod ponownie." to true
+            }
+        }
+    }
+
     fun runSync(pointId: String) {
         scope.launch {
             syncing = true
             syncMessage = null
             codeRejected = false
-            syncMessage = when (val r = sync.sync(pointId)) {
-                is SyncResult.Ok -> "Zsynchronizowano: wysłano ${r.sent}, odebrano ${r.received}" to false
-                is SyncResult.Failed -> r.message to true
-                SyncResult.Unauthorized -> {
-                    codeRejected = true
-                    "${SyncResult.Unauthorized.MESSAGE}. Wpisz kod ponownie." to true
-                }
-            }
+            showResult(sync.sync(pointId))
             refresh()
             syncing = false
         }
+    }
+
+    // Jedyna automatyczna synchronizacja: pierwsza po aktywacji kodem (gdy aktywacja była bez sieci).
+    // Próbujemy przy wejściu na ekran / zmianie profilu, aż serwer potwierdzi kod; potem tylko przycisk.
+    suspend fun firstSyncIfNeeded() {
+        val pointId = state?.selected ?: return
+        if (syncing || codeRejected) return
+        syncing = true
+        sync.firstSyncIfNeeded(pointId)?.let {
+            showResult(it, first = true)
+            refresh()
+        }
+        syncing = false
     }
 
     // Odświeżanie po powrocie z wyniku / rekordów.
     LifecycleEffect(LocalLifecycleOwner.current, Lifecycle.Event.ON_RESUME) {
         PersonHolder.clear()
         scanError = null
-        scope.launch { refresh() }
+        scope.launch {
+            refresh()
+            firstSyncIfNeeded()
+        }
     }
 
     if (showServerDialog) {
@@ -199,7 +220,7 @@ internal fun AidHomeScreen(navController: NavController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.active.forEach { p ->
                     val label = "${'A' + s.action.points.indexOf(p)} · ${p.org}"
-                    val onClick = { scope.launch { refresh(select = p.id) }; Unit }
+                    val onClick = { scope.launch { refresh(select = p.id); firstSyncIfNeeded() }; Unit }
                     if (p.id == selected) {
                         Button(onClick = onClick, modifier = Modifier.weight(1f)) { Text(label) }
                     } else {

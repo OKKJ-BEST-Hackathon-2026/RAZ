@@ -12,6 +12,9 @@ internal interface SmsAutoReceive {
 
     /** Pyta o uprawnienie; po odmowie „nie pytaj ponownie” otwiera ustawienia aplikacji. */
     fun enable()
+
+    /** Odbiór domyślnie włączony: przy pierwszym wejściu sami pytamy o uprawnienie (tylko raz na instalację). */
+    fun enableByDefault()
 }
 
 @Composable

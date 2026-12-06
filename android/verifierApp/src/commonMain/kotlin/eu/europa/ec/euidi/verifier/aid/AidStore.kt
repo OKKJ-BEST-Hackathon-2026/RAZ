@@ -30,6 +30,8 @@ internal data class AidSettings(
     @SerialName("server_url") val serverUrl: String? = null,
     /** point_id → kod punktu (znormalizowany, 12 znaków). Prywatny katalog aplikacji, nie Keystore. */
     @SerialName("point_codes") val pointCodes: Map<String, String> = emptyMap(),
+    /** Punkty, których kod serwer już potwierdził (pierwsza synchronizacja po aktywacji się udała). */
+    @SerialName("verified_points") val verifiedPoints: Set<String> = emptySet(),
 )
 
 internal class AidStore(
@@ -57,12 +59,18 @@ internal class AidStore(
 
     suspend fun setPointCode(pointId: String, code: String) = mutex.withLock {
         val s = loadSettings()
-        saveSettings(s.copy(pointCodes = s.pointCodes + (pointId to code)))
+        // Nowy kod wymaga ponownego potwierdzenia przez serwer (pierwsza synchronizacja).
+        saveSettings(s.copy(pointCodes = s.pointCodes + (pointId to code), verifiedPoints = s.verifiedPoints - pointId))
+    }
+
+    suspend fun markVerified(pointId: String) = mutex.withLock {
+        val s = loadSettings()
+        if (pointId !in s.verifiedPoints) saveSettings(s.copy(verifiedPoints = s.verifiedPoints + pointId))
     }
 
     suspend fun removePointCode(pointId: String) = mutex.withLock {
         val s = loadSettings()
-        saveSettings(s.copy(pointCodes = s.pointCodes - pointId))
+        saveSettings(s.copy(pointCodes = s.pointCodes - pointId, verifiedPoints = s.verifiedPoints - pointId))
     }
 
     // --- rekordy ---

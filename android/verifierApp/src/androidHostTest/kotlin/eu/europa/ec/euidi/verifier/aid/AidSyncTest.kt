@@ -271,6 +271,31 @@ class AidSyncTest {
     }
 
     @Test
+    fun onlyFirstSyncAfterActivationIsAutomatic() = runTest {
+        val s = store()
+        // Aktywacja bez sieci: kod zapisany, niepotwierdzony → automat próbuje (i znów się nie udaje).
+        server.fail = SyncException("Brak połączenia z serwerem. Sprawdź sieć i adres.")
+        assertIs<ActivationResult.Saved>(sync(s).activate("P-A", CODE_A))
+        assertIs<SyncResult.Failed>(sync(s).firstSyncIfNeeded("P-A"))
+        // Sieć wróciła: pierwsza synchronizacja idzie sama i potwierdza kod.
+        server.fail = null
+        assertIs<SyncResult.Ok>(sync(s).firstSyncIfNeeded("P-A"))
+        assertTrue("P-A" in s.settings().verifiedPoints)
+        // Dalej już nic automatycznie (tylko przycisk „Synchronizuj”).
+        val sent = server.requests.size
+        assertNull(sync(s).firstSyncIfNeeded("P-A"))
+        assertEquals(sent, server.requests.size)
+        // Punkt bez kodu: nic.
+        assertNull(sync(s).firstSyncIfNeeded("P-B"))
+        // Aktywacja z siecią sama robi pierwszą synchronizację: automat już nie powtarza.
+        assertIs<ActivationResult.Active>(sync(s).activate("P-B", CODE_B))
+        assertNull(sync(s).firstSyncIfNeeded("P-B"))
+        // Nowy kod = znów niepotwierdzony.
+        s.setPointCode("P-B", CODE_B)
+        assertTrue("P-B" !in s.settings().verifiedPoints)
+    }
+
+    @Test
     fun activateInvalidFormatSavesNothing() = runTest {
         val s = store()
         assertEquals(ActivationResult.Invalid, sync(s).activate("P-A", "ABC-123"))
