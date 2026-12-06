@@ -122,6 +122,20 @@ class AidSyncTest {
     }
 
     @Test
+    fun idEncStoredAtIssueIsSentAndVoidHasNone() = runTest {
+        val s = store()
+        s.setServerUrl("http://x:8000")
+        val e = engine(s)
+        val enc = "A".repeat(342)
+        val issued = e.issue("P-A", e.fingerprint(wallet), "OSUSZACZ", IdSource.EUDI, idEnc = enc)
+        e.void("P-A", issued)
+        sync(store()).sync("P-A") // po „restarcie”: szyfrogram z pliku, nie liczony od nowa
+        val sent = server.requests.last().records
+        assertEquals(enc, sent.first { it.kind == RecordKind.ISSUE }.idEnc)
+        assertEquals(null, sent.first { it.kind == RecordKind.VOID }.idEnc)
+    }
+
+    @Test
     fun receivedCountsOnlyNewRecords() = runTest {
         val s = store()
         s.setServerUrl("http://x:8000")

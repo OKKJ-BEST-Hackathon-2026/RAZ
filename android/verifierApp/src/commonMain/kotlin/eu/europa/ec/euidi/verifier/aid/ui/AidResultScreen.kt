@@ -39,6 +39,7 @@ import eu.europa.ec.euidi.verifier.aid.AidStore
 import eu.europa.ec.euidi.verifier.aid.Decision
 import eu.europa.ec.euidi.verifier.aid.IdSource
 import eu.europa.ec.euidi.verifier.aid.Person
+import eu.europa.ec.euidi.verifier.aid.encryptIdentity
 import eu.europa.ec.euidi.verifier.aid.PersonHolder
 import eu.europa.ec.euidi.verifier.aid.RecordKind
 import eu.europa.ec.euidi.verifier.aid.ResourceDecision
@@ -61,6 +62,7 @@ private data class ResultState(
     val pointId: String,
     val fp: String,
     val decisions: List<ResourceDecision>,
+    val idEnc: String?,
 )
 
 @Composable
@@ -80,7 +82,9 @@ internal fun AidResultScreen(navController: NavController) {
         val a = AidConfig.action()
         val point = store.settings().selectedPoint?.takeIf { a.point(it) != null } ?: a.points.first().id
         val fp = state?.fp ?: engine.fingerprint(p)
-        state = ResultState(a, point, fp, engine.evaluate(point, fp))
+        // Raz na wejście i po każdym zapisie: Person jest jeszcze w pamięci. Synchronizacja wysyła zapisany szyfrogram.
+        val idEnc = a.opsPublicKeyB64u?.let { encryptIdentity(it, p.familyName, p.givenName, p.birthDate) }
+        state = ResultState(a, point, fp, engine.evaluate(point, fp), idEnc)
     }
 
     LaunchedEffect(Unit) {
@@ -114,11 +118,20 @@ internal fun AidResultScreen(navController: NavController) {
             if (s != null) {
                 val point = s.action.point(s.pointId)!!
                 Text("Punkt: ${point.name} (${point.org})", style = MaterialTheme.typography.bodyMedium)
-                // Jedyne, co trafia do zapisu: pseudonim (odcisk HMAC), bez imienia, nazwiska i daty.
+                // Uczciwie (CLAUDE.md): z kluczem OPS zapisujemy też zaszyfrowaną tożsamość, nie „tylko pseudonim”.
                 Text(
                     "Pseudonim: ${s.fp}",
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    if (s.action.opsPublicKeyB64u.isNullOrBlank()) {
+                        "Do zapisu trafia tylko pseudonim."
+                    } else {
+                        "Przy wydaniu zapisujemy pseudonim i dane zaszyfrowane kluczem OPS. " +
+                            "Telefon nie może ich odczytać; OPS odkrywa je tylko przy duplikacie, z wpisem do dziennika."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 s.decisions.forEach { rd ->
                     ResourceTile(
@@ -126,7 +139,7 @@ internal fun AidResultScreen(navController: NavController) {
                         action = s.action,
                         onIssue = {
                             scope.launch {
-                                runCatching { engine.issue(s.pointId, s.fp, rd.resource.code, person.source) }
+                                runCatching { engine.issue(s.pointId, s.fp, rd.resource.code, person.source, s.idEnc) }
                                     .onSuccess { message = "Zapisano: wydano ${rd.resource.name}" }
                                     .onFailure { message = "Nie zapisano: ${it.message}" }
                                 reload()
@@ -134,7 +147,7 @@ internal fun AidResultScreen(navController: NavController) {
                         },
                         onReserve = {
                             scope.launch {
-                                runCatching { engine.reserve(s.pointId, s.fp, rd.resource.code, person.source) }
+                                runCatching { engine.reserve(s.pointId, s.fp, rd.resource.code, person.source, s.idEnc) }
                                     .onSuccess { message = "Zapisano: zarezerwowano ${rd.resource.name}" }
                                     .onFailure { message = "Nie zapisano: ${it.message}" }
                                 reload()
@@ -158,7 +171,7 @@ private fun SourceHeader(person: Person) {
     }
     Text(label, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Text(person.displayName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    Text("Tylko do potwierdzenia twarzą w twarz, nie zapisujemy", style = MaterialTheme.typography.bodySmall)
+    Text("Imię i inicjał tylko do potwierdzenia twarzą w twarz (jawnie ich nie zapisujemy)", style = MaterialTheme.typography.bodySmall)
 }
 
 @OptIn(ExperimentalTime::class)

@@ -116,7 +116,13 @@ internal fun RecordsScreen(navController: NavController) {
                 val point = s.action.point(s.pointId)!!
                 AidSectionTitle("Punkt: ${point.name} (${point.org})")
                 Text(
-                    "Zapisujemy tylko pseudonim (odcisk), zasób, czas i punkt. Bez imion, nazwisk i dat urodzenia.",
+                    if (s.action.opsPublicKeyB64u.isNullOrBlank()) {
+                        "Zapisujemy tylko pseudonim (odcisk), zasób, czas i punkt. Bez imion, nazwisk i dat urodzenia."
+                    } else {
+                        "Zapisujemy pseudonim (odcisk), zasób, czas i punkt. Przy wydaniu i rezerwacji także " +
+                            "imię, nazwisko i datę urodzenia ZASZYFROWANE kluczem OPS: telefon ich nie odczyta, " +
+                            "OPS odkrywa je tylko przy duplikacie. Jawnie nie zapisujemy danych osobowych."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -150,7 +156,9 @@ internal fun RecordsScreen(navController: NavController) {
                     Text(r.fp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                     Text("$resource · $kind · $org · ${AidTime.dayClock(r.deviceTs)}")
                     Text(
-                        "${r.source} · $status" + if (voided) " · ANULOWANY" else "",
+                        "${r.source} · $status" +
+                            (if (r.idEnc != null) " · dane zaszyfrowane (OPS)" else "") +
+                            (if (voided) " · ANULOWANY" else ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (voided) AidColors.Red else Color.Unspecified,
                     )
