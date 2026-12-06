@@ -120,7 +120,7 @@ internal class AidSync(
 
     companion object {
         /** Domyślny serwer (VPS za Caddy, HTTPS). */
-        const val DEFAULT_SERVER_URL = "https://57-131-159-119.sslip.io"
+        const val DEFAULT_SERVER_URL = "https://hack.stryszek.net"
 
         /** Alfabet kodów: bez 0/O i 1/I. */
         const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

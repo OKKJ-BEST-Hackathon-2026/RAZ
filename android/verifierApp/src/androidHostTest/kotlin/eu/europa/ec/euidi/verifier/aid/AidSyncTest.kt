@@ -288,6 +288,7 @@ class AidSyncTest {
 
     @Test
     fun urlNormalization() {
+        assertEquals("https://hack.stryszek.net", AidSync.normalizeUrl(" hack.stryszek.net/ "))
         assertEquals("https://57-131-159-119.sslip.io", AidSync.normalizeUrl(" 57-131-159-119.sslip.io/ "))
         assertEquals("http://192.168.43.10:8000", AidSync.normalizeUrl("http://192.168.43.10:8000/"))
         assertEquals("https://raz.example", AidSync.normalizeUrl("https://raz.example/"))
