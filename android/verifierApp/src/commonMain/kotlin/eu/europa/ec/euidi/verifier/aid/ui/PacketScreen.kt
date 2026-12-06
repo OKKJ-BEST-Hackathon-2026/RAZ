@@ -85,9 +85,20 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
             color = AidColors.Green,
             fontWeight = FontWeight.SemiBold,
         )
-        OutlinedButton(onClick = {
-            scope.launch { lastSend = send.sendPending() ?: SmsSendResult(0, 0, 0, null) }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Wyślij zaległe SMS-em teraz") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch { lastSend = send.sendPending() ?: SmsSendResult(0, 0, 0, null) }
+            }, modifier = Modifier.weight(1f)) { Text("Wyślij teraz") }
+            OutlinedButton(onClick = {
+                send.disable()
+                lastSend = null
+            }, modifier = Modifier.weight(1f)) { Text("Wyłącz automat") }
+        }
+    } else if (send.supported && send.number.isNotBlank()) {
+        // Automat był ustawiony i wyłączony: włączenie jednym przyciskiem (numer zapamiętany).
+        OutlinedButton(onClick = { send.enable(send.number) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Włącz automatyczną wysyłkę SMS (co ${AidSmsOutbox.INTERVAL_MIN} min)")
+        }
     }
     lastSend?.let {
         val text = if (it.messages == 0 && it.failed == 0) "Nic nie czeka na wysłanie" else it.message()
@@ -252,7 +263,7 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit, send: SmsAu
             if (send.enabled) {
                 Text(
                     "Włączona: co ${AidSmsOutbox.INTERVAL_MIN} minut nowe rekordy tego punktu idą SMS-em same " +
-                        "(także przy zamkniętej aplikacji). Od razu: „Wyślij zaległe SMS-em teraz” na ekranie startowym.",
+                        "(także przy zamkniętej aplikacji i po restarcie telefonu). Od razu: „Wyślij teraz” na ekranie startowym.",
                     color = AidColors.Green,
                     fontWeight = FontWeight.SemiBold,
                 )

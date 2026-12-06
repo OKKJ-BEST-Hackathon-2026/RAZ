@@ -19,6 +19,8 @@
     <!-- AID: automatyczny odbiór i wysyłka paczek RAZ1 SMS-em (aid/AidSmsReceiver.kt, aid/AidSmsSender.kt, lora/WPIECIE.md) -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- AID: automat SMS wraca po restarcie telefonu (aid/AidSmsBootReceiver.kt) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
         <receiver
             android:name="eu.europa.ec.euidi.verifier.aid.AidSmsReceiver"
@@ -31,5 +33,13 @@
         <receiver
             android:name="eu.europa.ec.euidi.verifier.aid.AidSmsAlarmReceiver"
             android:exported="false" />
+        <receiver
+            android:name="eu.europa.ec.euidi.verifier.aid.AidSmsBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

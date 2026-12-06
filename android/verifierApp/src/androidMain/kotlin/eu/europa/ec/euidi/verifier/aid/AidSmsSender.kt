@@ -33,17 +33,23 @@ internal object AidSmsSender {
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun alarmIntent(context: Context, flags: Int): PendingIntent? = PendingIntent.getBroadcast(
-        context.applicationContext, 0,
+    // Dwa budziki tej samej rundy: 0 = zwykły (30–40 min), 1 = zapasowy, który Android uruchamia także w głębokim
+    // uśpieniu (Doze), kiedy zwykły jest odkładany. Pierwszy, który zadzwoni, robi rundę i ustawia oba od nowa.
+    private const val REGULAR = 0
+    private const val WHILE_IDLE = 1
+
+    private fun alarmIntent(context: Context, code: Int, flags: Int): PendingIntent? = PendingIntent.getBroadcast(
+        context.applicationContext, code,
         Intent(context.applicationContext, AidSmsAlarmReceiver::class.java),
         PendingIntent.FLAG_IMMUTABLE or flags,
     )
 
     /**
-     * Budzik za 30 minut z oknem 10 minut (najwęższe bez uprawnienia na dokładne budziki), więc runda co 30–40 min.
-     * Budzik jest jednorazowy: AidSmsAlarmReceiver po każdej rundzie ustawia następny ([force] = true).
-     * Bez [force] nie ruszamy budzika, który już czeka (zapisany czas następnej rundy), żeby otwieranie
-     * aplikacji nie zerowało odliczania; po restarcie telefonu zapisany czas jest nieaktualny i budzik wraca.
+     * Runda za 30 minut: zwykły budzik z oknem 10 minut (najwęższe bez uprawnienia na dokładne budziki),
+     * więc co 30–40 min; w głębokim uśpieniu telefonu zapasowy budzik „także w uśpieniu” (najpóźniej ok. 70 min).
+     * Budziki są jednorazowe: AidSmsAlarmReceiver po każdej rundzie ustawia następne ([force] = true).
+     * Bez [force] nie ruszamy rundy, która już czeka (zapisany czas), żeby otwieranie aplikacji nie zerowało
+     * odliczania; po restarcie telefonu zapisany czas jest nieaktualny (AidSmsBootReceiver ustawia od nowa).
      */
     fun schedule(context: Context, force: Boolean = false) {
         val prefs = prefs(context)
@@ -52,24 +58,38 @@ internal object AidSmsSender {
         if (!force && next > now && next <= now + AlarmManager.INTERVAL_HALF_HOUR + WINDOW_MS) return
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val at = now + AlarmManager.INTERVAL_HALF_HOUR
-        alarms.setWindow(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, WINDOW_MS, alarmIntent(context, PendingIntent.FLAG_UPDATE_CURRENT)!!)
+        alarms.setWindow(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, at, WINDOW_MS,
+            alarmIntent(context, REGULAR, PendingIntent.FLAG_UPDATE_CURRENT)!!,
+        )
+        alarms.setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, at + WINDOW_MS,
+            alarmIntent(context, WHILE_IDLE, PendingIntent.FLAG_UPDATE_CURRENT)!!,
+        )
         prefs.edit().putLong("next_at", at).apply()
     }
 
     fun cancel(context: Context) {
         prefs(context).edit().remove("next_at").apply()
-        val pi = alarmIntent(context, PendingIntent.FLAG_NO_CREATE) ?: return
-        context.getSystemService(AlarmManager::class.java)?.cancel(pi)
-        pi.cancel()
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        for (code in listOf(REGULAR, WHILE_IDLE)) {
+            val pi = alarmIntent(context, code, PendingIntent.FLAG_NO_CREATE) ?: continue
+            alarms?.cancel(pi)
+            pi.cancel()
+        }
+    }
+
+    /** Automat włączony, z numerem i z uprawnieniem SEND_SMS. */
+    fun autoOn(context: Context): Boolean {
+        val prefs = prefs(context)
+        return prefs.getBoolean("on", false) && prefs.getString("number", "").orEmpty().isNotBlank() &&
+            context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
     }
 
     /** Wysyłka z budzika: tylko gdy automat jest włączony, ma numer i uprawnienie. */
     suspend fun sendScheduled(context: Context, store: AidStore): SmsSendResult? {
-        val prefs = prefs(context)
-        val number = prefs.getString("number", "").orEmpty()
-        val granted = context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-        if (!prefs.getBoolean("on", false) || number.isBlank() || !granted) return null
-        return sendPending(context, store, number)
+        if (!autoOn(context)) return null
+        return sendPending(context, store, prefs(context).getString("number", "").orEmpty())
     }
 
     /**

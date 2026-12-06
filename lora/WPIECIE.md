@@ -26,6 +26,7 @@ Bez importów (ten sam pakiet `aid.ui`). Przy konflikcie: zostawić linie A i t�
 | `aid/AidSmsOutbox.kt` | automatyczna wysyłka: które własne rekordy jeszcze nie poszły, podział na SMS-y |
 | `androidMain/.../aid/AidSmsSender.kt` | wysyłka `SmsManager` (`SEND_SMS`) z potwierdzeniem od sieci; pamięta `id` wysłanych; budzik co 30 min |
 | `androidMain/.../aid/AidSmsAlarmReceiver.kt` | budzik: runda wysyłki i ustawienie następnej |
+| `androidMain/.../aid/AidSmsBootReceiver.kt` | po restarcie telefonu / aktualizacji: automat wraca sam (jeśli włączony) |
 | `aid/ui/SmsAutoSend.kt` + `.android.kt` + `.ios.kt` | numer drugiego punktu, „Włącz automatyczną wysyłkę” |
 | `androidHostTest/.../AidSmsOutboxTest.kt` | idą tylko własne, niewysłane rekordy; SMS z A → B CZERWONY |
 
@@ -62,7 +63,10 @@ przy zamkniętej aplikacji) aplikacja wysyła własne, jeszcze niewysłane rekor
 nie wysyła nic. Na ekranie startowym: „Wyślij zaległe SMS-em teraz” (np. na demo). Rekord liczy się jako wysłany
 dopiero po potwierdzeniu od sieci; bez zasięgu czeka do następnej rundy. Powtórka niczego nie dubluje (odbiorca
 scala po `id`). Ręczna wysyłka (Przygotuj paczki → SMS / Udostępnij do Meshtastic / Kopiuj) działa niezależnie.
-Po restarcie telefonu budzik wraca przy najbliższym otwarciu aplikacji.
+Po restarcie telefonu i po aktualizacji aplikacji automat wraca sam (`RECEIVE_BOOT_COMPLETED`), jeśli był włączony.
+W głębokim uśpieniu telefonu (Doze) zwykły budzik jest odkładany; zapasowy budzik „także w uśpieniu” robi rundę
+najpóźniej po ok. 70 min. Wyłączenie: „Wyłącz automat” na ekranie startowym albo „Wyłącz” w „Bez internetu…”;
+wyłączony automat nie wysyła nic i nie wraca po restarcie. Nie działa po „Wymuś zatrzymanie” (blokada Androida).
 Kolejność łączy: internet → synchronizacja HTTP, sieć komórkowa → SMS (automat), brak sieci → ta sama paczka
 przez LoRę/Meshtastic („Udostępnij”; automatycznie dopiero ze sprzętem).
 
