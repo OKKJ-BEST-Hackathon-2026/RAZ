@@ -3,15 +3,20 @@
 Uruchomienie z server/: uvicorn app:app --host 0.0.0.0 --port 8000
 RAZ_DB_PATH pozwala wskazać inny plik SQLite (domyślnie server/raz.db).
 Token chroni synchronizację i reset demo; panel działa w zaufanej sieci demo.
+Synchronizacja odsyła pełną historię innych punktów (scalanie po UUID).
+Reset domyślnie wyłączony: RAZ_ALLOW_RESET=1 + X-RAZ-Confirm-Reset: reset.
+Przed resetem tworzona jest kopia SQLite obok bazy.
 """
 
 import json
+import logging
 import os
 import re
 import secrets
 import sqlite3
+import tempfile
 from collections import Counter, defaultdict
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -29,6 +34,8 @@ with (HERE.parent / "shared" / "action.json").open(encoding="utf-8") as file:
 POINTS = {p["id"]: p for p in ACTION["points"]}
 RESOURCES = {r["code"]: r for r in ACTION["resources"]}
 RECORD_FIELDS = "id, point_id, kind, ref, fp, resource, source, device_ts"
+FIELDS = RECORD_FIELDS.split(", ")
+LOG = logging.getLogger("uvicorn.error")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (
     id TEXT NOT NULL PRIMARY KEY,
@@ -42,6 +49,11 @@ CREATE TABLE IF NOT EXISTS records (
     server_seq INTEGER NOT NULL UNIQUE
 );
 CREATE INDEX IF NOT EXISTS records_ref ON records(kind, ref);
+CREATE INDEX IF NOT EXISTS records_id_nocase ON records(id COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS sequence_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    last_seq INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync_state (
     point_id TEXT NOT NULL PRIMARY KEY,
     last_sync TEXT NOT NULL
@@ -134,9 +146,30 @@ def read_last_sync(db: sqlite3.Connection) -> dict:
     )}
 
 
-def create_app(db_path: str | Path | None = None) -> FastAPI:
+def create_app(db_path: str | Path | None = None, *, allow_reset: bool | None = None) -> FastAPI:
     """Oddzielna baza dla testów; domyślna baza jest trwała między restartami."""
     path = Path(db_path or os.environ.get("RAZ_DB_PATH", HERE / "raz.db")).resolve()
+    reset_enabled = os.environ.get("RAZ_ALLOW_RESET") == "1" if allow_reset is None else allow_reset
+
+    def sequence(db: sqlite3.Connection) -> int:
+        # Migracja istniejącej bazy bez utraty rekordów i bez cofania licznika.
+        db.execute("INSERT OR IGNORE INTO sequence_state VALUES (1, 0)")
+        db.execute("UPDATE sequence_state SET last_seq = MAX(last_seq, "
+                   "(SELECT COALESCE(MAX(server_seq), 0) FROM records)) WHERE singleton = 1")
+        return db.execute("SELECT last_seq FROM sequence_state WHERE singleton = 1").fetchone()[0]
+
+    def backup_before_reset() -> None:
+        # Osobne połączenie odczytu: transakcja resetu trzyma blokadę zapisu,
+        # więc kopia przedstawia ostatni zatwierdzony stan przed usunięciem.
+        fd, name = tempfile.mkstemp(prefix=f"{path.stem}.before-reset-", suffix=".db", dir=path.parent)
+        os.close(fd)
+        try:
+            with closing(sqlite3.connect(path, timeout=15)) as source, closing(sqlite3.connect(name)) as target:
+                source.backup(target)
+        except BaseException:
+            Path(name).unlink(missing_ok=True)
+            raise
+
 
     @contextmanager
     def database(write: bool = False):
@@ -174,38 +207,60 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if payload.point_id not in POINTS:
             raise HTTPException(422, "Nieznany punkt")
         # Najpierw walidacja całej paczki; nie zapisujemy części błędnego żądania.
-        for record in payload.records:
-            validate_record(record, payload.point_id)
+        try:
+            for record in payload.records:
+                validate_record(record, payload.point_id)
+        except HTTPException:
+            LOG.warning("[SYNC] point=%s rejected=validation received=%d cursor_in=%d",
+                        payload.point_id, len(payload.records), payload.cursor)
+            raise
 
         with database(write=True) as db:
-            seq = db.execute("SELECT COALESCE(MAX(server_seq), 0) FROM records").fetchone()[0]
-            accepted = []
+            seq = sequence(db)
+            accepted = {}  # unikatowe potwierdzenia, kolejność żądania
+            inserted_count = 0
             for record in payload.records:
-                inserted = db.execute(
-                    "INSERT OR IGNORE INTO records (" + RECORD_FIELDS + ", server_seq) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (record.id, record.point_id, record.kind, record.ref, record.fp,
-                     record.resource, record.source, record.device_ts, seq + 1),
-                )
-                if inserted.rowcount:
+                values = tuple(getattr(record, field) for field in FIELDS)
+                existing = db.execute(
+                    "SELECT " + RECORD_FIELDS + " FROM records WHERE id = ? COLLATE NOCASE",
+                    (record.id,),
+                ).fetchall()
+                if existing:
+                    # Identyczny retry jest bezpieczny. Inna treść lub wariant
+                    # zapisu tego samego UUID nie może dostać fałszywego ACK.
+                    if len(existing) != 1 or tuple(existing[0]) != values:
+                        LOG.warning("[SYNC] point=%s rejected=uuid_conflict received=%d cursor_in=%d",
+                                    payload.point_id, len(payload.records), payload.cursor)
+                        raise HTTPException(409, "Kolizja identyfikatora rekordu; paczka nie została zapisana")
+                else:
                     seq += 1
-                # Powtórnie wysłany identyfikator również jest potwierdzany.
-                if record.id not in accepted:
-                    accepted.append(record.id)
+                    db.execute(
+                        "INSERT INTO records (" + RECORD_FIELDS + ", server_seq) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (*values, seq),
+                    )
+                    inserted_count += 1
+                accepted[record.id] = None
+            db.execute("UPDATE sequence_state SET last_seq = ? WHERE singleton = 1", (seq,))
 
             db.execute(
                 "INSERT INTO sync_state(point_id, last_sync) VALUES (?, ?) "
                 "ON CONFLICT(point_id) DO UPDATE SET last_sync=excluded.last_sync",
                 (payload.point_id, utc_now()),
             )
-            # server_seq jest wewnętrzny; rekordy na łączu mają format z §3.
+            # Pełna historia innych punktów: stary kursor nie blokuje pobierania.
+            # AidStore scala po UUID; nie zmieniamy formatu odpowiedzi ani filtra punktu.
             records = [dict(row) for row in db.execute(
                 "SELECT " + RECORD_FIELDS + " FROM records "
-                "WHERE point_id != ? AND server_seq > ? ORDER BY server_seq",
-                (payload.point_id, payload.cursor),
+                "WHERE point_id != ? ORDER BY server_seq", (payload.point_id,),
             )]
-            return {"accepted": accepted, "records": records, "cursor": seq,
-                    "last_sync": read_last_sync(db)}
+            total = db.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+            result = {"accepted": list(accepted), "records": records, "cursor": seq,
+                      "last_sync": read_last_sync(db)}
+        LOG.info("[SYNC] point=%s received=%d inserted=%d retries=%d returned=%d "
+                 "cursor_in=%d cursor_out=%d total=%d", payload.point_id,
+                 len(payload.records), inserted_count, len(payload.records) - inserted_count,
+                 len(records), payload.cursor, seq, total)
+        return result
 
     @api.get("/api/v1/state")
     def state():
@@ -252,12 +307,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return {"ok": True}
 
     @api.post("/api/v1/reset")
-    def reset(authorization: str | None = Header(default=None)):
+    def reset(authorization: str | None = Header(default=None),
+              x_raz_confirm_reset: str | None = Header(default=None)):
         # Tylko demo: usuwa dane hubu; profile telefonu trzeba wyczyścić osobno.
         require_token(authorization)
+        if not reset_enabled:
+            raise HTTPException(403, "Reset jest wyłączony (RAZ_ALLOW_RESET=1 tylko w trybie demo)")
+        if x_raz_confirm_reset != "reset":
+            raise HTTPException(400, "Reset wymaga nagłówka X-RAZ-Confirm-Reset: reset")
         with database(write=True) as db:
+            sequence(db)
+            backup_before_reset()
             for table in ("records", "sync_state", "decisions"):
                 db.execute("DELETE FROM " + table)
+        LOG.warning("[RESET] hub cleared; backup created; sequence preserved")
         return {"ok": True}
 
     @api.get("/", include_in_schema=False)
