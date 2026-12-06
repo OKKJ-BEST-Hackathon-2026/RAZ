@@ -1,0 +1,144 @@
+RAZ: DOKUMENTACJA TECHNICZNA
+Hackathon BEST BHL „Cyfrowa Tarcza”, grudzień 2026
+
+======================================================================
+1. PROBLEM I CEL
+======================================================================
+Po klęsce (np. powodzi) kilka organizacji w gminie (OPS, Caritas,
+straż i inne) wydaje te same deficytowe zasoby: osuszacze, agregaty,
+bony itp. Każda prowadzi własną listę, więc ta sama osoba działając nieuczciwie
+może odebrać zasób w kilku miejscach, a inni nie dostają nic.
+
+RAZ to wspólny wykaz wydań zasobów dla wszystkich punktów pomocy w gminie.
+Punkt sprawdza tożsamość osoby i decyduje o wydaniu zasobów także bez
+internetu. Zapisuje przy tym pseudonim osoby (cyfrowy odcisk), a nie jej 
+dane.Gdy punkty się zsynchronizują, koordynator widzi przypadki nadużywania
+pomocy.
+
+======================================================================
+2. JAK TO DZIAŁA: SCHEMAT
+======================================================================
+
+  MIESZKANIEC                    PUNKT POMOCY                  GMINA
+  -----------                    ------------                  -----
+  Portfel UE (EUDI)  --QR+BLE-->  Telefon punktu   --HTTPS-->  Serwer
+  w telefonie                     (nasza aplikacja)            (FastAPI + SQLite)
+                                         |                         |
+  E-dowód (chip)     ----NFC---->        |                         v
+                                         |                   Panel koordynatora
+  Dokument okazany   --wpis ręczny-->    |                   (przeglądarka)
+                                         |
+                                         +--SMS (paczki RAZ1)--> inne punkty
+                                         +--LoRa (w przyszłości)
+
+Przebieg wydania:
+
+ 1. Mieszkaniec potwierdza tożsamość na jeden z trzech sposobów:
+    - portfel UE: kod QR, potem Bluetooth; dane podpisane cyfrowo;
+    - e-dowód: odczyt chipu przez NFC po wpisaniu numeru CAN;
+    - wpis ręczny: imię, nazwisko i data urodzenia z okazanego
+      dokumentu; wynik oznaczony „wymaga weryfikacji”.
+
+ 2. Telefon liczy odcisk: skrót HMAC-SHA256 z nazwiska, imienia i daty
+    urodzenia. Ta sama osoba daje ten sam odcisk niezależnie od źródła
+    danych (portfel, e-dowód, wpis ręczny), ale z odcisku nie da się
+    odczytać danych osoby.
+
+ 3. Aplikacja pokazuje decyzję dla każdego zasobu, licząc wyłącznie
+    z danych lokalnych (działa offline):
+    - ZIELONY: można wydać;
+    - CZERWONY: limit wyczerpany, z informacją gdzie i kiedy wydano;
+    - ŻÓŁTY: zasób drogi, a dane z innych punktów są nieświeże;
+      wolno tylko zarezerwować.
+
+ 4. Po wydaniu punkt zapisuje tylko rekord: odcisk, zasób, punkt,
+    czas, źródło tożsamości. Imię i nazwisko znikają z pamięci telefonu.
+
+ 5. Synchronizacja wysyła rekordy punktu na serwer i pobiera rekordy
+    innych punktów. Wtedy drugi punkt zobaczy CZERWONY dla tej osoby.
+
+Kanały komunikacji:
+
+ - Internet (HTTPS): podstawowy kanał punkt <-> serwer.
+ - SMS (działa obecnie): punkt wysyła innym punktom paczkę RAZ1, czyli
+   kompaktowy, podpisany zapis rekordów (ok. 3 wydania na 1 SMS).
+   Wysyłka jest ręczna (aplikacja przygotowuje treść), odbiór może być
+   automatyczny. Do pokazania CZERWONEGO internet nie jest potrzebny.
+ - LoRa (do wdrożenia w przyszłości): radio dalekiego zasięgu bez
+   operatora. Format paczek RAZ1 jest już do tego przygotowany.
+ - E-dowód przez NFC: kanał odczytu tożsamości, nie łączności.
+
+======================================================================
+3. SERWER I PANEL KOORDYNATORA
+======================================================================
+Serwer (Python, FastAPI, SQLite na VPS) scala rekordy wszystkich
+punktów, wykrywa duplikaty i udostępnia panel koordynatora.
+
+Panel pokazuje wydania, stan magazynów, świeżość danych punktów
+oraz duplikaty z przyciskami decyzji i „Odkryj tożsamość”.
+
+======================================================================
+4. TECHNOLOGIE
+======================================================================
+
+Aplikacja punktu pomocowego (Android):
+
+ - język Kotlin, interfejs Compose Multiplatform;
+ - oparta na otwartoźródłowym weryfikatorze portfela UE
+   (eudi-app-multiplatform-verifier-ui, licencja EUPL 1.2); nasz kod
+   w osobnym pakiecie „aid”;
+ - odczyt portfela: standard ISO 18013-5 (QR + Bluetooth);
+ - e-dowód: biblioteki JMRTD i scuba-sc-android (NFC, PACE z CAN);
+ - sieć: Ktor; zapis danych: pliki JSON na telefonie, osobne dla
+   każdego punktu.
+
+Serwer:
+
+ - język Python 3.10+, FastAPI, uvicorn;
+ - baza SQLite (biblioteka standardowa Pythona);
+ - szyfrowanie OPS: biblioteka cryptography.
+
+Panel koordynatora:
+
+ - jeden plik HTML i czysty JavaScript, bez frameworków.
+
+Wspólne:
+
+ - shared/action.json: konfiguracja akcji, ta sama w aplikacji
+   i na serwerze;
+ - shared/fp.py: wzorcowa implementacja odcisku z wektorami testowymi;
+   Kotlin i Python muszą dawać identyczny wynik;
+ - lora/compact.py: format paczek RAZ1 dla SMS i LoRa.
+
+Testy:
+
+ - serwer: pytest;
+ - aplikacja: testy jednostkowe Kotlin (odcisk, decyzje,
+   synchronizacja, kody punktów, paczki SMS);
+ - wspólne wektory testowe odcisku i paczek RAZ1.
+
+======================================================================
+5. ODKRYWANIE TOŻSAMOŚCI PRZEZ OPS
+======================================================================
+
+Sam odcisk nie wystarcza, gdy OPS musi wyjaśnić duplikat z konkretną
+osobą. Dlatego przy wydaniu telefon dołącza do rekordu dane osoby
+zaszyfrowane kluczem publicznym OPS:
+
+ - szyfrowanie: RSA-2048, OAEP z SHA-256;
+ - telefon punktu nie umie tych danych odszyfrować;
+ - klucz prywatny jest tylko na serwerze;
+ - serwer odszyfrowuje dane wyłącznie dla rekordów aktywnego duplikatu
+   (flaga w panelu), na prośbę pracownika OPS, który podaje kim jest
+   i powód;
+ - każda próba, także odrzucona, trafia do dziennika (bez danych
+   osobowych: pseudonim, zasób, kto, powód, wynik);
+ - dane zaszyfrowane nie są przesyłane innym punktom ani paczkami SMS.
+
+Uwaga RODO: zaszyfrowane dane osobowe to nadal dane osobowe.
+Dlatego nie mówimy „anonimowe” ani „zapisujemy tylko pseudonim”, tylko:
+dane osoby są zaszyfrowane kluczem OPS i odkrywane wyłącznie przy
+duplikacie, z dziennikiem. Wdrożenie wymaga podstawy prawnej
+przetwarzania, określenia administratora danych i okresu
+przechowywania.
+
