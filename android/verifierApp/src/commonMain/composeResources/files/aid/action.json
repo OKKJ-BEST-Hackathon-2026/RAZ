@@ -4,11 +4,31 @@
   "hmac_key_b64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
   "token": "demo-token",
   "points": [
-    {"id": "P-A", "name": "OPS Lądek", "org": "OPS"},
-    {"id": "P-B", "name": "Caritas Stronie", "org": "CARITAS"}
+    {
+      "id": "P-A",
+      "name": "OPS Lądek",
+      "org": "OPS"
+    },
+    {
+      "id": "P-B",
+      "name": "Caritas Stronie",
+      "org": "CARITAS"
+    }
   ],
   "resources": [
-    {"code": "OSUSZACZ", "name": "Osuszacz", "limit": 1, "expensive": false},
-    {"code": "AGREGAT", "name": "Agregat", "limit": 1, "expensive": true, "max_age_h": 6}
-  ]
+    {
+      "code": "OSUSZACZ",
+      "name": "Osuszacz",
+      "limit": 1,
+      "expensive": false
+    },
+    {
+      "code": "AGREGAT",
+      "name": "Agregat",
+      "limit": 1,
+      "expensive": true,
+      "max_age_h": 6
+    }
+  ],
+  "ops_public_key_b64u": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwDDBn6MA4I4NYrkTudB5TCMMqN0RByMJfs9kNq_YNwG76A-MOe5gQH2ASQTUtgj3fx4c9abc8GZBTQTwCCgSaGdQQi_6Lza91tjuXL-NLc-Tb-k41Oqe9Hu4QCexZmgYZk8Z5bktHtdPGa5es6G9So9v0Hl4K0kmAY9B51H_7TvFPJr4qO9BdrFbh069MbbCVcAoYpY14yf-Zw0YM5OzpDXtHQ6v-SShgsoUWwrM8IGXn9jN-pBoAjFwlsEpXOqHm8AIi5zd8aboiE-CYBcb908q4q-4l1BfEKHTe3Ge7CNuwAg7t5lKHKkc8aiAQs3UmLBOfwJn2qgBkcmp_GvuAwIDAQAB"
 }
