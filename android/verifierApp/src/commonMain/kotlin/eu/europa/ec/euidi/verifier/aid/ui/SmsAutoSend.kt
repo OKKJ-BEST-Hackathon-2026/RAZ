@@ -1,4 +1,4 @@
-// LoRa/SMS: automatyczna wysyłka własnych rekordów SMS-em na numer drugiego punktu (SEND_SMS na Androidzie).
+// LoRa/SMS: automatyczna wysyłka własnych rekordów SMS-em co 30 minut na numer drugiego punktu (SEND_SMS na Androidzie).
 package eu.europa.ec.euidi.verifier.aid.ui
 
 import androidx.compose.runtime.Composable
@@ -14,12 +14,12 @@ internal interface SmsAutoSend {
     /** Numer drugiego punktu (na jednym telefonie z profilami A/B: własny numer). */
     val number: String
 
-    /** Zapisuje numer i włącza; pyta o uprawnienie, jeśli trzeba. */
+    /** Zapisuje numer i włącza automat co 30 minut; pyta o uprawnienie, jeśli trzeba. */
     fun enable(number: String)
 
     fun disable()
 
-    /** Wysyła niewysłane własne rekordy wybranego profilu. null = wyłączona albo nic do wysłania. */
+    /** „Wyślij teraz”: niewysłane własne rekordy wybranego profilu. null = wyłączona albo nic do wysłania. */
     suspend fun sendPending(): SmsSendResult?
 }
 

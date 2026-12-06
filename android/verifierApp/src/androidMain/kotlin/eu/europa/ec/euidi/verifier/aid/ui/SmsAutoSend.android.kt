@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ internal actual fun rememberSmsAutoSend(): SmsAutoSend {
     fun switch(value: Boolean) {
         on = value
         prefs.edit().putBoolean("on", value).apply()
+        if (value) AidSmsSender.schedule(context) else AidSmsSender.cancel(context)
     }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -41,6 +43,9 @@ internal actual fun rememberSmsAutoSend(): SmsAutoSend {
         if (ok) switch(true)
     }
     LifecycleEffect(LocalLifecycleOwner.current, Lifecycle.Event.ON_RESUME) { granted = context.sendGranted() }
+    // Budzik znika po restarcie telefonu: przy otwarciu aplikacji ustawiamy go ponownie (bez zerowania odliczania).
+    val active = on && granted && savedNumber.isNotBlank()
+    LaunchedEffect(active) { if (active) AidSmsSender.schedule(context) }
 
     return object : SmsAutoSend {
         override val supported = true

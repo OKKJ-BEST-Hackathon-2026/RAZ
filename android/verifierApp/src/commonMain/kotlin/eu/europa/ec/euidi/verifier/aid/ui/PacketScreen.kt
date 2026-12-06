@@ -41,12 +41,10 @@ import eu.europa.ec.euidi.verifier.aid.AidPacket
 import eu.europa.ec.euidi.verifier.aid.AidPacketException
 import eu.europa.ec.euidi.verifier.aid.AidPacketService
 import eu.europa.ec.euidi.verifier.aid.AidSmsInbox
+import eu.europa.ec.euidi.verifier.aid.AidSmsOutbox
 import eu.europa.ec.euidi.verifier.aid.AidStore
 import eu.europa.ec.euidi.verifier.aid.SmsImport
 import eu.europa.ec.euidi.verifier.aid.SmsSendResult
-import eu.europa.ec.euidi.verifier.presentation.component.utils.LifecycleEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -62,13 +60,8 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
     val send = rememberSmsAutoSend()
     var lastSend by remember { mutableStateOf<SmsSendResult?>(null) }
     val scope = rememberCoroutineScope()
-    fun trySend() {
-        scope.launch { send.sendPending()?.let { lastSend = it } }
-    }
-    // Automatyczna wysyłka: po powrocie na ekran startowy (np. po wydaniu) i zaraz po włączeniu.
-    LifecycleEffect(LocalLifecycleOwner.current, Lifecycle.Event.ON_RESUME) { trySend() }
-    val sendOn = send.enabled
-    LaunchedEffect(sendOn) { if (sendOn) trySend() }
+    // Wyniki wysyłki: z budzika co 30 minut (także gdy ekran był zamknięty) i z „Wyślij teraz”.
+    LaunchedEffect(Unit) { AidSmsOutbox.events.collect { lastSend = it } }
     // SMS z paczką RAZ1 wczytany w tle (AidSmsReceiver): odśwież ekran startowy i pokaż wynik.
     LaunchedEffect(Unit) {
         AidSmsInbox.events.collect {
@@ -87,10 +80,18 @@ internal fun AidPacketSection(onChanged: () -> Unit = {}) {
         }
     }
     if (send.enabled) {
-        Text("Automatyczna wysyłka SMS do ${send.number}: włączona ✓", color = AidColors.Green, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Automatyczna wysyłka SMS do …${send.number.takeLast(3)}: co ${AidSmsOutbox.INTERVAL_MIN} min ✓", // numer skrócony: ekran bywa na rzutniku
+            color = AidColors.Green,
+            fontWeight = FontWeight.SemiBold,
+        )
+        OutlinedButton(onClick = {
+            scope.launch { lastSend = send.sendPending() ?: SmsSendResult(0, 0, 0, null) }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Wyślij zaległe SMS-em teraz") }
     }
     lastSend?.let {
-        Text(it.message(), color = if (it.failed == 0) AidColors.Green else AidColors.Red, fontWeight = FontWeight.SemiBold)
+        val text = if (it.messages == 0 && it.failed == 0) "Nic nie czeka na wysłanie" else it.message()
+        Text(text, color = if (it.failed == 0) AidColors.Green else AidColors.Red, fontWeight = FontWeight.SemiBold)
     }
     lastSms?.let {
         val color = when {
@@ -249,7 +250,12 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit, send: SmsAu
                 modifier = Modifier.fillMaxWidth(),
             )
             if (send.enabled) {
-                Text("Włączona: nowe rekordy tego punktu idą SMS-em same.", color = AidColors.Green, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Włączona: co ${AidSmsOutbox.INTERVAL_MIN} minut nowe rekordy tego punktu idą SMS-em same " +
+                        "(także przy zamkniętej aplikacji). Od razu: „Wyślij zaległe SMS-em teraz” na ekranie startowym.",
+                    color = AidColors.Green,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { send.enable(number) }, modifier = Modifier.weight(1f)) { Text("Zapisz numer") }
                     OutlinedButton(onClick = { send.disable() }, modifier = Modifier.weight(1f)) { Text("Wyłącz") }
@@ -258,7 +264,8 @@ private fun PacketScreen(onClose: () -> Unit, onChanged: () -> Unit, send: SmsAu
                 AidBigButton("Włącz automatyczną wysyłkę", onClick = { send.enable(number) }, enabled = number.any { it.isDigit() })
             }
             Text(
-                "Każdy rekord idzie raz, po potwierdzeniu od sieci. Bez zasięgu czeka i idzie przy następnym powrocie na ekran startowy. " +
+                "Każdy rekord idzie raz, po potwierdzeniu od sieci. Bez zasięgu czeka do następnej rundy. " +
+                    "Ręczna wysyłka (SMS / LoRa powyżej) działa niezależnie od automatu. " +
                     "Odbiorca dopisuje tylko to, czego nie ma, więc powtórka niczego nie dubluje.",
                 style = MaterialTheme.typography.bodySmall,
             )

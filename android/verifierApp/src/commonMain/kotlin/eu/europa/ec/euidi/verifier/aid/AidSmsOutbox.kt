@@ -1,6 +1,9 @@
-// LoRa/SMS: automatyczna wysyłka. Część wspólna: które rekordy wysłać i w jakich SMS-ach.
+// LoRa/SMS: automatyczna wysyłka co 30 minut. Część wspólna: które rekordy wysłać i w jakich SMS-ach.
 // Wysyłka systemowa: androidMain/aid/AidSmsSender.kt. Opis: lora/WPIECIE.md.
 package eu.europa.ec.euidi.verifier.aid
+
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 /** Jeden SMS do wysłania i identyfikatory rekordów, które w nim jadą. */
 internal data class OutFrame(val text: String, val ids: List<String>)
@@ -14,12 +17,24 @@ internal data class SmsSendResult(
 ) {
     fun message(): String = when {
         failed == 0 -> "Wysłano SMS-em: ${recordsPl(records)} ($messages SMS)"
-        records > 0 -> "Wysłano ${recordsPl(records)}, $failed SMS nie poszło ($error). Ponowię po powrocie na ekran startowy."
-        else -> "Nie wysłano SMS-a: $error. Ponowię po powrocie na ekran startowy."
+        records > 0 -> "Wysłano ${recordsPl(records)}, $failed SMS nie poszło ($error). Ponowię za ${AidSmsOutbox.INTERVAL_MIN} min."
+        else -> "Nie wysłano SMS-a: $error. Ponowię za ${AidSmsOutbox.INTERVAL_MIN} min."
     }
 }
 
 internal object AidSmsOutbox {
+
+    /** Automat co 30 minut (zgodnie z budzikiem w AidSmsSender). */
+    const val INTERVAL_MIN = 30
+
+    private val _events = MutableSharedFlow<SmsSendResult>(extraBufferCapacity = 16)
+
+    /** Każda runda wysyłki (z budzika albo „Wyślij teraz”); ekran startowy pokazuje wynik. */
+    val events: SharedFlow<SmsSendResult> = _events
+
+    fun emit(result: SmsSendResult) {
+        _events.tryEmit(result)
+    }
 
     /**
      * Własne rekordy punktu [pointId], których jeszcze nie wysłano SMS-em ([sent]), pocięte na SMS-y.
